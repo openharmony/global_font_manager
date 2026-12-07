@@ -14,6 +14,7 @@
  */
 
 #include "ani_data_migration_listener.h"
+#include "ani_global_ref_cleanup.h"
 #include "font_hilog.h"
 #include "font_define.h"
 
@@ -44,6 +45,7 @@ bool AniDataMigrationListener::Init(ani_env* env, ani_object listener)
 
 std::shared_ptr<AniDataMigrationListener> AniDataMigrationListener::Create(ani_env* env, ani_object listener)
 {
+    CleanupDeferredAniGlobalRefs(env);
     auto instance = std::make_shared<AniDataMigrationListener>(env, listener);
     if (!instance->Init(env, listener)) {
         FONT_LOGE("AniDataMigrationListener: Create failed due to init error.");
@@ -62,7 +64,8 @@ AniDataMigrationListener::~AniDataMigrationListener()
                 FONT_LOGI("AniDataMigrationListener Destructor: AttachCurrentThread suc.");
                 isAttached = true;
             } else {
-                FONT_LOGE("AniDataMigrationListener Destructor: Failed to attach thread, global reference leaked.");
+                FONT_LOGE("AniDataMigrationListener Destructor: Failed to attach thread, defer global ref deletion.");
+                DeferAniGlobalRefDelete(vm_, listenerRef_);
                 return;
             }
         }
@@ -93,6 +96,7 @@ void AniDataMigrationListener::OnHandle(const EventData& eventData)
         }
         isAttached = true;
     }
+    CleanupDeferredAniGlobalRefs(env);
 
     ani_class cls = nullptr;
     if (env->FindClass("@ohos.fontManager.fontManager.DataMigrationCallback", &cls) != ANI_OK) {

@@ -101,13 +101,19 @@ void FontManagerAddon::Finalizer(napi_env env, void* data, void* hint)
 napi_value GetCallbackErrorCode(napi_env env, const int32_t errCode, const std::string &errMsg)
 {
     napi_value error = nullptr;
+    if (napi_create_object(env, &error) != napi_ok || error == nullptr) {
+        FONT_LOGE("GetCallbackErrorCode: create error object failed");
+        napi_get_undefined(env, &error);
+        return error;
+    }
     napi_value eCode = nullptr;
+    if (napi_create_int32(env, errCode, &eCode) == napi_ok && eCode != nullptr) {
+        napi_set_named_property(env, error, "code", eCode);
+    }
     napi_value eMsg = nullptr;
-    napi_create_int32(env, errCode, &eCode);
-    napi_create_string_utf8(env, errMsg.c_str(), NAPI_AUTO_LENGTH, &eMsg);
-    napi_create_object(env, &error);
-    napi_set_named_property(env, error, "code", eCode);
-    napi_set_named_property(env, error, "message", eMsg);
+    if (napi_create_string_utf8(env, errMsg.c_str(), NAPI_AUTO_LENGTH, &eMsg) == napi_ok && eMsg != nullptr) {
+        napi_set_named_property(env, error, "message", eMsg);
+    }
     return error;
 }
 
@@ -164,6 +170,18 @@ void FontManagerAddon::ProcessPromiseResult(napi_env env, FontNapiCallback *font
     }
 }
 
+static void RejectDeferredOnError(napi_env env, const std::unique_ptr<FontNapiCallback> &callback)
+{
+    if (callback == nullptr || callback->deferred_ == nullptr) {
+        return;
+    }
+    napi_value error = GetCallbackErrorCode(env, ERR_SYSTEM_ERROR, "Call failed due to system error.");
+    if (napi_reject_deferred(env, callback->deferred_, error) != napi_ok) {
+        FONT_LOGE("RejectDeferredOnError: reject deferred failed");
+    }
+    callback->deferred_ = nullptr;
+}
+
 napi_value FontManagerAddon::GetResult(napi_env env, std::unique_ptr<FontNapiCallback> &callback,
     const std::string &name, napi_async_execute_callback execute)
 {
@@ -178,10 +196,14 @@ napi_value FontManagerAddon::GetResult(napi_env env, std::unique_ptr<FontNapiCal
     if (napi_create_async_work(env, nullptr, resource, execute, FontManagerAddon::Complete,
         static_cast<void*>(callback.get()), &callback->work_) != napi_ok) {
         FONT_LOGE("Failed to create async work for %{public}s", name.c_str());
+        RejectDeferredOnError(env, callback);
         return result;
     }
     if (napi_queue_async_work_with_qos(env, callback->work_, napi_qos_user_initiated) != napi_ok) {
         FONT_LOGE("Failed to queue async work for %{public}s", name.c_str());
+        napi_delete_async_work(env, callback->work_);
+        callback->work_ = nullptr;
+        RejectDeferredOnError(env, callback);
         return result;
     }
     callback.release();
@@ -441,6 +463,9 @@ static void FontObserverEnvCleanup(void* data)
     auto* p = static_cast<FontObserverCleanupData*>(data);
     if (p->ctx && p->ctx->tsfn != nullptr) {
         napi_release_threadsafe_function(p->ctx->tsfn, napi_tsfn_abort);
+        // napi_tsfn_abort destroys the TSFN regardless of the remaining thread
+        // count; null the handle so ~FontObserverTsfnCtx won't release it again.
+        p->ctx->tsfn = nullptr;
     }
     delete p;
 }
@@ -487,6 +512,10 @@ static sptr<FontClientObserverAgent> CreateFontObserverAgent(
     napi_acquire_threadsafe_function(outCtx->tsfn);
     auto agent = sptr<FontClientObserverAgent>::MakeSptr(
         [ctx = outCtx]() {
+            // The env cleanup hook may have already aborted and destroyed the TSFN.
+            if (ctx->tsfn == nullptr) {
+                return;
+            }
             napi_status s = napi_call_threadsafe_function(ctx->tsfn, nullptr, napi_tsfn_nonblocking);
             if (s != napi_ok && s != napi_closing) {
                 FONT_LOGE("OnFontObserver: napi_call_threadsafe_function failed: %{public}d", s);

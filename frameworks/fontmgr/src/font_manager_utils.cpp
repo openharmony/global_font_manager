@@ -229,25 +229,21 @@ bool FontManagerUtils::CreateFileWithPermission(const std::string &filePath, con
         FONT_LOGE("filePath %{public}s is invalid", filePath.c_str());
         return false;
     }
-    std::error_code errorCode;
-    std::filesystem::path path(filePath);
-    std::fstream file(path, std::ios::out | std::ios::trunc);
-    if (!file) {
-        FONT_LOGE("Create File path %{public}s failed", filePath.c_str());
+    // Create with the final permission up front and never follow symlinks.
+    int32_t fd = open(filePath.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW, FONT_FILE_PERMISSION);
+    if (fd < 0) {
+        FONT_LOGE("Create File path %{public}s failed, errno = %{public}d", filePath.c_str(), errno);
         return false;
     }
     if (!defaultStr.empty()) {
-        file << defaultStr;
+        ssize_t written = write(fd, defaultStr.data(), defaultStr.size());
+        if (written != static_cast<ssize_t>(defaultStr.size())) {
+            FONT_LOGE("Write file failed, path = %{public}s", filePath.c_str());
+            close(fd);
+            return false;
+        }
     }
-    file.close();
-
-    std::filesystem::permissions(
-        filePath, std::filesystem::perms::others_write, std::filesystem::perm_options::remove, errorCode);
-    if (errorCode.operator bool()) {
-        FONT_LOGE("Assign permissions failed, path = %{public}s,error message : %{public}s",
-            filePath.c_str(), errorCode.message().c_str());
-        return false;
-    }
+    close(fd);
     return true;
 }
 

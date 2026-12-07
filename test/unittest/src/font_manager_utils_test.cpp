@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "font_manager_utils.h"
@@ -125,6 +126,44 @@ HWTEST_F(FontManagerUtilsTest, CreateFileWithPermissionTest003, TestSize.Level1)
     std::string path = "/data/test/test_create_file2.txt";
     EXPECT_TRUE(FontManagerUtils::CreateFileWithPermission(path, "test content"));
     FontManagerUtils::RemoveFile(path);
+}
+
+HWTEST_F(FontManagerUtilsTest, CreateFileWithPermissionTest004, TestSize.Level1)
+{
+    std::string path = "/data/test/test_create_file_perm.txt";
+    std::string content = "test content";
+    ASSERT_TRUE(FontManagerUtils::CreateFileWithPermission(path, content));
+    struct stat st {};
+    ASSERT_EQ(stat(path.c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & S_IWOTH, 0);
+    int fd = open(path.c_str(), O_RDONLY);
+    ASSERT_GE(fd, 0);
+    char buf[64] = {0};
+    ssize_t len = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    EXPECT_EQ(len, static_cast<ssize_t>(content.size()));
+    EXPECT_EQ(std::string(buf, len), content);
+    FontManagerUtils::RemoveFile(path);
+}
+
+HWTEST_F(FontManagerUtilsTest, CreateFileWithPermissionTest005, TestSize.Level1)
+{
+    std::string target = "/data/test/test_create_target.txt";
+    std::string linkPath = "/data/test/test_create_link.txt";
+    std::string original = "original content";
+    ASSERT_TRUE(FontManagerUtils::CreateFileWithPermission(target, original));
+    FontManagerUtils::RemoveFile(linkPath);
+    ASSERT_EQ(symlink(target.c_str(), linkPath.c_str()), 0);
+    // O_NOFOLLOW must reject the symlink instead of truncating its target.
+    EXPECT_FALSE(FontManagerUtils::CreateFileWithPermission(linkPath, "overwritten"));
+    int fd = open(target.c_str(), O_RDONLY);
+    ASSERT_GE(fd, 0);
+    char buf[64] = {0};
+    ssize_t len = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    EXPECT_EQ(std::string(buf, len), original);
+    FontManagerUtils::RemoveFile(linkPath);
+    FontManagerUtils::RemoveFile(target);
 }
 
 HWTEST_F(FontManagerUtilsTest, RenameFileTest001, TestSize.Level1)

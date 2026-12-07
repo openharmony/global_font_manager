@@ -14,6 +14,8 @@
  */
 
 #include "font_config.h"
+#include <cstdlib>
+#include <memory>
 #include "font_hilog.h"
 #include "font_define.h"
 #include "securec.h"
@@ -105,8 +107,8 @@ bool FontConfig::InsertFontRecord(const std::string &fontPath, const std::vector
         return false;
     }
     cJSON *fontList = cJSON_GetObjectItem(jsonValue, "fontlist");
-    if (fontList == nullptr) {
-        FONT_LOGE("Font Config file's format is incorrect");
+    if (!cJSON_IsArray(fontList)) {
+        FONT_LOGE("Font Config file's format is incorrect, fontlist is not array");
         cJSON_Delete(jsonValue);
         return false;
     }
@@ -348,11 +350,8 @@ std::string FontConfig::CheckConfigFile(const std::string &fontPath)
         FONT_LOGE("data is NULL");
         return "";
     }
-    std::string pramsString;
-    pramsString.assign(data, size);
-    free(data);
-    data = nullptr;
-    return pramsString;
+    std::unique_ptr<char, decltype(&free)> dataGuard(data, &free);
+    return std::string(dataGuard.get());
 }
 
 cJSON *FontConfig::ConstructCJSON(const std::string &fontFullPath, const std::vector<std::string> &fullName)
