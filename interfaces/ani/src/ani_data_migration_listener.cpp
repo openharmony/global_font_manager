@@ -65,7 +65,7 @@ AniDataMigrationListener::~AniDataMigrationListener()
                 isAttached = true;
             } else {
                 FONT_LOGE("AniDataMigrationListener Destructor: Failed to attach thread, defer global ref deletion.");
-                DeferAniGlobalRefDelete(vm_, listenerRef_);
+                DeferAniGlobalRefDelete(listenerRef_);
                 return;
             }
         }

@@ -22,9 +22,10 @@ namespace OHOS {
 namespace Global {
 namespace FontManager {
 // Defer deletion of an ANI global reference when the current thread cannot obtain
-// an ani_env (e.g. during VM shutdown). The reference is deleted by a later
-// CleanupDeferredAniGlobalRefs() call on an ANI-attached thread.
-void DeferAniGlobalRefDelete(ani_vm *vm, ani_ref ref);
+// an ani_env (e.g. during VM shutdown). Only the reference is queued (no ani_vm*
+// is retained), and it is deleted by a later CleanupDeferredAniGlobalRefs() call
+// on an ANI-attached thread.
+void DeferAniGlobalRefDelete(ani_ref ref);
 
 // Delete all deferred ANI global references. Must be called with a valid ani_env.
 void CleanupDeferredAniGlobalRefs(ani_env *env);
