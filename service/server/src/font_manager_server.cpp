@@ -19,6 +19,8 @@
 #include <cerrno>
 #include <climits>
 #include <chrono>
+#include <cstdio>
+#include <unistd.h>
 #include "accesstoken_kit.h"
 #include "font_manager_utils.h"
 #include "font_define.h"
@@ -48,6 +50,29 @@ static const std::string REASON_BOOT_COMPLETED = "usual.event.BOOT_COMPLETED";
 static const std::string REASON_USER_STOPPING = "usual.event.USER_STOPPING";
 static constexpr uint32_t DELAY_MILLISECONDS_FOR_UNLOAD_SA = 10000;
 static constexpr int32_t INVALID_USERID = -1;
+
+// The fd obtained from MessageParcel::ReadFileDescriptor() is dup'ed in this process,
+// so the SA owns it and must close it on every exit path. The fdsan owner tag also
+// detects double-close or closing a descriptor owned by someone else.
+class ScopedFd {
+public:
+    explicit ScopedFd(int32_t fd) : fd_(fd)
+    {
+        if (fd_ >= 0) {
+            fdsan_exchange_owner_tag(fd_, 0, LOG_DOMAIN);
+        }
+    }
+    ~ScopedFd()
+    {
+        if (fd_ >= 0) {
+            fdsan_close_with_tag(fd_, LOG_DOMAIN);
+        }
+    }
+    ScopedFd(const ScopedFd &) = delete;
+    ScopedFd &operator=(const ScopedFd &) = delete;
+private:
+    int32_t fd_;
+};
 }
 
 class FontManagerEventSubscriber : public EventFwk::CommonEventSubscriber {
@@ -86,6 +111,7 @@ int32_t FontManagerServer::InstallFont(const int32_t fd, int32_t &outValue)
 
 void FontManagerServer::InstallFontInner(const int32_t fd, int32_t &outValue)
 {
+    ScopedFd fdGuard(fd);
     int32_t userId = INVALID_USERID;
     int32_t ret = CheckPermission();
     if (ret != ERR_OK) {
@@ -300,6 +326,7 @@ int32_t FontManagerServer::CheckPermission()
 int32_t FontManagerServer::InstallFontWithUserId(const int32_t fd, int32_t userId)
 {
     CallingCountGuard guard(this, false);
+    ScopedFd fdGuard(fd);
     int32_t ret = CheckPermission();
     if (ret == ERR_OK) {
         if (userId < 0) {
@@ -405,8 +432,18 @@ void FontManagerServer::OnFontObserverInner(const sptr<IFontClientObserver>& obs
 {
     ret = CheckScopeFontPermission();
     if (ret != ERR_OK) return;
+    if (observer == nullptr) {
+        FONT_LOGE("OnFontObserverInner: observer is null");
+        ret = ERR_INVALID_PARAM;
+        return;
+    }
     int32_t tokenId = static_cast<int32_t>(IPCSkeleton::GetCallingTokenID());
     int32_t userId = GetCallingUserId();
+    if (userId < 0) {
+        FONT_LOGE("OnFontObserverInner: invalid userId=%{public}d", userId);
+        ret = ERR_SYSTEM_ERROR;
+        return;
+    }
     std::string bundleName = GetBundleNameByToken();
     ret = FontClientRegistry::GetInstance()->RegisterClient(
         observer->AsObject(), bundleName, userId, tokenId);
@@ -439,6 +476,7 @@ int32_t FontManagerServer::InstallScopeFont(const int32_t fd, int32_t scope,
 void FontManagerServer::InstallScopeFontInner(const int32_t fd, int32_t scope,
     const std::string &srcPath, int32_t &outValue)
 {
+    ScopedFd fdGuard(fd);
     outValue = CheckScopeFontPermission();
     if (outValue != ERR_OK) return;
     if (scope != FONT_SCOPE_APP && scope != FONT_SCOPE_SESSION) {

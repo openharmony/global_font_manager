@@ -23,12 +23,15 @@
 #include "font_manager_kits.h"
 #include "font_client_observer_agent.h"
 #include "ani_data_migration_listener.h"
+#include "ani_global_ref_cleanup.h"
 
 namespace OHOS {
 namespace Global {
 namespace FontManager {
 
 static const char* CLASS_NAME_BUSINESSERROR = "@ohos.base.BusinessError";
+// URL/path length is bounded by PATH_MAX; keep the stack buffer small.
+static constexpr ani_size MAX_ANI_STRING_LEN = 4096;
 
 static const std::unordered_map<int, std::string> errorMsg = {
     {ERR_NO_PERMISSION, "Permission verification failed. The application does not "
@@ -127,7 +130,8 @@ public:
             if (vm_->AttachCurrentThread(nullptr, ANI_VERSION_1, &env) == ANI_OK) {
                 isAttached = true;
             } else {
-                FONT_LOGE("AniObserverRef: Failed to attach thread, global reference leaked.");
+                FONT_LOGE("AniObserverRef: Failed to attach thread, defer global ref deletion.");
+                DeferAniGlobalRefDelete(vm_, observerRef_);
                 return;
             }
         }
@@ -152,6 +156,7 @@ public:
             }
             isAttached = true;
         }
+        CleanupDeferredAniGlobalRefs(env);
         ani_status status = env->Object_CallMethodByName_Void(
             static_cast<ani_object>(observerRef_), "onServiceDied", ":");
         if (status != ANI_OK) {
@@ -174,11 +179,16 @@ void FontManagerAni::OnFontObserver(ani_env* env, ani_object observer)
         ThrowError(env, ERR_INVALID_PARAM);
         return;
     }
-    ani_ref onDiedRef;
-    env->Object_GetPropertyByName_Ref(static_cast<ani_object>(observer), "onServiceDied", &onDiedRef);
+    CleanupDeferredAniGlobalRefs(env);
+    ani_ref onDiedRef = nullptr;
+    ani_status status = env->Object_GetPropertyByName_Ref(
+        static_cast<ani_object>(observer), "onServiceDied", &onDiedRef);
+    if (status != ANI_OK || onDiedRef == nullptr) {
+        ThrowError(env, ERR_INVALID_PARAM);
+        return;
+    }
     ani_boolean isUndefined = ANI_FALSE;
-    env->Reference_IsUndefined(onDiedRef, &isUndefined);
-    if (isUndefined) {
+    if (env->Reference_IsUndefined(onDiedRef, &isUndefined) != ANI_OK || isUndefined) {
         ThrowError(env, ERR_INVALID_PARAM);
         return;
     }
@@ -266,6 +276,10 @@ std::string FontManagerAni::ANIStringToStdString(ani_env *env, ani_string ani_st
     ani_size size = 0;
     if (ANI_OK != env->String_GetUTF8Size(ani_str, &size)) {
         FONT_LOGE("GetUTF8Size size failed.");
+        return "";
+    }
+    if (size == 0 || size > MAX_ANI_STRING_LEN) {
+        FONT_LOGE("ANIStringToStdString: invalid string size %{public}zu", static_cast<size_t>(size));
         return "";
     }
     char buf[size + 1];

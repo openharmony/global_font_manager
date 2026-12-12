@@ -45,6 +45,10 @@ int32_t FontClientRegistry::RegisterClient(const sptr<IRemoteObject> &observerBi
     const std::string &bundleName, int32_t userId, int32_t tokenId)
 {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (userId < 0) {
+        FONT_LOGE("RegisterClient: invalid userId=%{public}d", userId);
+        return ERR_SYSTEM_ERROR;
+    }
     if (clients_.find(tokenId) != clients_.end()) {
         FONT_LOGE("RegisterClient: tokenId=%{public}d already registered", tokenId);
         return ERR_SCOPE_FONT_REPEATED_REGISTER;

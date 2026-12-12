@@ -43,6 +43,7 @@ ohos_shared_library("fontManager_ani") {
   sources = [
     "src/font_manager_ani.cpp",
     "src/ani_data_migration_listener.cpp",
+    "src/ani_global_ref_cleanup.cpp",
     "../../service/client/src/font_client_observer_agent.cpp",
     "$root_gen_dir/base/global/font_manager/service/font_client_observer_stub.cpp",
   ]

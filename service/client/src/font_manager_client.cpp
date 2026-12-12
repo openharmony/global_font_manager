@@ -203,25 +203,21 @@ int32_t FontManagerClient::OnFontObserver(const sptr<IFontClientObserver>& obser
         FONT_LOGE("OnFontObserver: Service is null");
         return ERR_SYSTEM_ERROR;
     }
-    {
-        std::lock_guard<std::mutex> lock(observerLock_);
-        if (saBinder_ != nullptr && saDeathRecipient_ != nullptr) {
-            saBinder_->RemoveDeathRecipient(saDeathRecipient_);
-        }
-        saBinder_ = service->AsObject();
-        saDeathRecipient_ = sptr<FontServiceDeathRecipient>::MakeSptr(observer);
-        if (saDeathRecipient_ != nullptr && saBinder_ != nullptr) {
-            saBinder_->AddDeathRecipient(saDeathRecipient_);
-        }
-    }
+    // Register on the server first. Only a successful registration may replace the
+    // death recipient; otherwise the previously registered observer (and its TSFN)
+    // would be destroyed on a failed/duplicate registration.
     int32_t ret = service->OnFontObserver(observer);
-    if (ret != ERR_OK && ret != ERR_SCOPE_FONT_REPEATED_REGISTER) {
-        std::lock_guard<std::mutex> lock(observerLock_);
-        if (saBinder_ != nullptr && saDeathRecipient_ != nullptr) {
-            saBinder_->RemoveDeathRecipient(saDeathRecipient_);
-        }
-        saBinder_ = nullptr;
-        saDeathRecipient_ = nullptr;
+    if (ret != ERR_OK) {
+        return ret;
+    }
+    std::lock_guard<std::mutex> lock(observerLock_);
+    if (saBinder_ != nullptr && saDeathRecipient_ != nullptr) {
+        saBinder_->RemoveDeathRecipient(saDeathRecipient_);
+    }
+    saBinder_ = service->AsObject();
+    saDeathRecipient_ = sptr<FontServiceDeathRecipient>::MakeSptr(observer);
+    if (saDeathRecipient_ != nullptr && saBinder_ != nullptr) {
+        saBinder_->AddDeathRecipient(saDeathRecipient_);
     }
     return ret;
 }

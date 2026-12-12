@@ -1500,6 +1500,20 @@ HWTEST_F(FontConfigTest, FontConfigFuncTest092, TestSize.Level1)
     EXPECT_EQ(config1.ConfigPath_, FONT_CONFIG_FILE_TEST);
 }
 
+/**
+ * @tc.name: FontConfigFuncTest093
+ * @tc.desc: Test InsertFontRecord rejects a non-array fontlist
+ * @tc.type: FUNC
+ */
+HWTEST_F(FontConfigTest, FontConfigFuncTest093, TestSize.Level1)
+{
+    FontManagerUtils::CreateFileWithPermission(FONT_CONFIG_FILE_TEST,
+        R"({"fontlist": 1, "version": "7.0"})");
+    std::string fontFullPath = INSTALL_PATH_TEST + "TestFont_Sans.ttf";
+    std::vector<std::string> fullName{"TestFont-Sans"};
+    EXPECT_FALSE(this->config_.InsertFontRecord(fontFullPath, fullName));
+}
+
 }  // namespace FontManager
 }  // namespace Global
 }  // namespace OHOS
