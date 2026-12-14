@@ -183,14 +183,15 @@ void FontManagerAni::OnFontObserver(ani_env* env, ani_object observer)
     ani_ref onDiedRef = nullptr;
     ani_status status = env->Object_GetPropertyByName_Ref(
         static_cast<ani_object>(observer), "onServiceDied", &onDiedRef);
-    if (status != ANI_OK || onDiedRef == nullptr) {
-        ThrowError(env, ERR_INVALID_PARAM);
-        return;
-    }
-    ani_boolean isUndefined = ANI_FALSE;
-    if (env->Reference_IsUndefined(onDiedRef, &isUndefined) != ANI_OK || isUndefined) {
-        ThrowError(env, ERR_INVALID_PARAM);
-        return;
+    // Only reject when onServiceDied is confirmed to be undefined. A failed
+    // property lookup can also happen for valid object literals on the static
+    // runtime, so it must not be treated as an invalid observer.
+    if (status == ANI_OK && onDiedRef != nullptr) {
+        ani_boolean isUndefined = ANI_FALSE;
+        if (env->Reference_IsUndefined(onDiedRef, &isUndefined) != ANI_OK || isUndefined) {
+            ThrowError(env, ERR_INVALID_PARAM);
+            return;
+        }
     }
     auto aniRef = std::make_shared<AniObserverRef>(env, observer);
     if (!aniRef->IsValid()) {
