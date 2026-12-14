@@ -22,22 +22,19 @@ namespace OHOS {
 namespace Global {
 namespace FontManager {
 namespace {
-struct PendingAniGlobalRef {
-    ani_vm *vm;
-    ani_ref ref;
-};
-
-std::vector<PendingAniGlobalRef> g_pendingAniGlobalRefs;
+// Only the reference is queued; no ani_vm* is retained, so a destroyed VM cannot
+// leave a dangling pointer in this queue. Deletion always uses the caller's env.
+std::vector<ani_ref> g_pendingAniGlobalRefs;
 std::mutex g_pendingAniGlobalRefsMutex;
 } // namespace
 
-void DeferAniGlobalRefDelete(ani_vm *vm, ani_ref ref)
+void DeferAniGlobalRefDelete(ani_ref ref)
 {
-    if (vm == nullptr || ref == nullptr) {
+    if (ref == nullptr) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_pendingAniGlobalRefsMutex);
-    g_pendingAniGlobalRefs.push_back({vm, ref});
+    g_pendingAniGlobalRefs.push_back(ref);
 }
 
 void CleanupDeferredAniGlobalRefs(ani_env *env)
@@ -45,18 +42,14 @@ void CleanupDeferredAniGlobalRefs(ani_env *env)
     if (env == nullptr) {
         return;
     }
-    std::vector<PendingAniGlobalRef> refs;
+    std::vector<ani_ref> refs;
     {
         std::lock_guard<std::mutex> lock(g_pendingAniGlobalRefsMutex);
         refs.swap(g_pendingAniGlobalRefs);
     }
-    for (const auto &item : refs) {
-        if (item.vm == nullptr || item.ref == nullptr) {
-            continue;
-        }
-        ani_env *refEnv = nullptr;
-        if (item.vm->GetEnv(ANI_VERSION_1, &refEnv) == ANI_OK && refEnv != nullptr) {
-            refEnv->GlobalReference_Delete(item.ref);
+    for (ani_ref ref : refs) {
+        if (ref != nullptr) {
+            env->GlobalReference_Delete(ref);
         }
     }
 }

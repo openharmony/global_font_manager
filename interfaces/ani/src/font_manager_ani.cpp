@@ -131,7 +131,7 @@ public:
                 isAttached = true;
             } else {
                 FONT_LOGE("AniObserverRef: Failed to attach thread, defer global ref deletion.");
-                DeferAniGlobalRefDelete(vm_, observerRef_);
+                DeferAniGlobalRefDelete(observerRef_);
                 return;
             }
         }

@@ -225,20 +225,42 @@ bool FontManagerUtils::CheckPathExist(const std::string &pathName)
 
 bool FontManagerUtils::CreateFileWithPermission(const std::string &filePath, const std::string &defaultStr)
 {
-    if (filePath.empty() || strstr(filePath.c_str(), "/.") != NULL || strstr(filePath.c_str(), "./") != NULL) {
+    if (filePath.empty() || filePath.front() != '/' ||
+        strstr(filePath.c_str(), "/.") != NULL || strstr(filePath.c_str(), "./") != NULL) {
         FONT_LOGE("filePath %{public}s is invalid", filePath.c_str());
         return false;
     }
+    // G.FIL.02: normalize the path lexically (no symlink resolution) and validate it.
+    std::filesystem::path normalized = std::filesystem::path(filePath).lexically_normal();
+    if (normalized.empty() || !normalized.is_absolute() || normalized.filename().empty()) {
+        FONT_LOGE("filePath %{public}s cannot be normalized", filePath.c_str());
+        return false;
+    }
+    const std::string pathStr = normalized.string();
     // Create with the final permission up front and never follow symlinks.
-    int32_t fd = open(filePath.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW, FONT_FILE_PERMISSION);
+    int32_t fd = open(pathStr.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW, FONT_FILE_PERMISSION);
     if (fd < 0) {
-        FONT_LOGE("Create File path %{public}s failed, errno = %{public}d", filePath.c_str(), errno);
+        FONT_LOGE("Create File path %{public}s failed, errno = %{public}d", pathStr.c_str(), errno);
+        return false;
+    }
+    // open(..., mode) is ignored for existing files, so always tighten permissions
+    // explicitly to keep the previous permissions(..., others_write, remove) behavior.
+    struct stat st {};
+    if (fstat(fd, &st) != 0) {
+        FONT_LOGE("fstat failed, path = %{public}s, errno = %{public}d", pathStr.c_str(), errno);
+        close(fd);
+        return false;
+    }
+    // Only clear others-write, never add read bits, and respect umask for new files.
+    if (fchmod(fd, st.st_mode & ~S_IWOTH) != 0) {
+        FONT_LOGE("fchmod failed, path = %{public}s, errno = %{public}d", pathStr.c_str(), errno);
+        close(fd);
         return false;
     }
     if (!defaultStr.empty()) {
         ssize_t written = write(fd, defaultStr.data(), defaultStr.size());
         if (written != static_cast<ssize_t>(defaultStr.size())) {
-            FONT_LOGE("Write file failed, path = %{public}s", filePath.c_str());
+            FONT_LOGE("Write file failed, path = %{public}s", pathStr.c_str());
             close(fd);
             return false;
         }
