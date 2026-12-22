@@ -33,6 +33,9 @@ namespace {
 // IFontService defines 11 IPC methods (codes 1..11); modulo 13 also exercises
 // invalid code 0 and out-of-range code 12.
 constexpr uint32_t MAX_IPC_CODE_RANGE = 13;
+constexpr size_t HEADER_SIZE = 2;
+constexpr uint8_t VALID_DESCRIPTOR_BIT = 0x01;
+constexpr uint8_t GRANT_PERM_BIT = 0x02;
 
 sptr<FontManagerServer> GetFontManagerServer()
 {
@@ -43,7 +46,7 @@ sptr<FontManagerServer> GetFontManagerServer()
 
 void ServiceOnRemoteRequestFuzz(const uint8_t *input, size_t size)
 {
-    if (input == nullptr || size < 2) {
+    if (input == nullptr || size < HEADER_SIZE) {
         return;
     }
     auto server = GetFontManagerServer();
@@ -56,7 +59,7 @@ void ServiceOnRemoteRequestFuzz(const uint8_t *input, size_t size)
     uint32_t code = static_cast<uint32_t>(input[1]) % MAX_IPC_CODE_RANGE;
 
     PermissionCommon::ResetUid();
-    if ((flags & 0x02) == 0) {
+    if ((flags & GRANT_PERM_BIT) == 0) {
         PermissionCommon::RemovePermission();
     } else {
         PermissionCommon::GrantPermission({
@@ -70,13 +73,13 @@ void ServiceOnRemoteRequestFuzz(const uint8_t *input, size_t size)
     MessageParcel data;
     MessageParcel reply;
     MessageOption option;
-    if ((flags & 0x01) != 0) {
+    if ((flags & VALID_DESCRIPTOR_BIT) != 0) {
         data.WriteInterfaceToken(FontServiceStub::GetDescriptor());
     } else {
         data.WriteInterfaceToken(u"invalid.font.service.descriptor");
     }
-    if (size > 2) {
-        data.WriteBuffer(input + 2, size - 2);
+    if (size > HEADER_SIZE) {
+        data.WriteBuffer(input + HEADER_SIZE, size - HEADER_SIZE);
     }
     data.RewindRead(0);
 

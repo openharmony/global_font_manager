@@ -47,6 +47,11 @@ namespace OHOS {
 namespace Global {
 namespace FontManager {
 namespace {
+constexpr size_t MIN_INPUT_SIZE = 2;
+constexpr uint8_t USER_STOPPING_ACTION_BIT = 0x01;
+constexpr uint8_t GRANT_PERM_BIT = 0x01;
+constexpr uint8_t NULL_OBSERVER_BIT = 0x02;
+constexpr uint8_t REPEAT_OBSERVER_BIT = 0x04;
 constexpr int32_t SAFE_TEST_USER_ID = 99999;
 constexpr int32_t INVALID_USER_ID = -1;
 const std::string REASON_BOOT_COMPLETED = "usual.event.BOOT_COMPLETED";
@@ -107,17 +112,55 @@ void ExerciseCommonEvent(const sptr<FontManagerServer> &server, uint8_t flags, i
         return;
     }
     EventFwk::Want want;
-    want.SetAction(((flags & 0x01) != 0) ? REASON_USER_STOPPING : fuzzStr);
+    want.SetAction(((flags & USER_STOPPING_ACTION_BIT) != 0) ? REASON_USER_STOPPING : fuzzStr);
     EventFwk::CommonEventData eventData;
     eventData.SetWant(want);
     eventData.SetCode(safeUserId);
     server->subscriber_->OnReceiveEvent(eventData);
 }
+
+void ApplyObserverPermission(uint8_t permMode)
+{
+    PermissionCommon::ResetUid();
+    if ((permMode & GRANT_PERM_BIT) == 0) {
+        PermissionCommon::RemovePermission();
+        return;
+    }
+    PermissionCommon::GrantPermission({
+        "ohos.permission.MANAGE_LOCAL_ACCOUNTS",
+        "ohos.permission.UPDATE_FONT",
+        "ohos.permission.UPDATE_SCOPE_FONT",
+    });
+    PermissionCommon::SetUid();
+}
+
+void ExerciseObserverAndMigration(const sptr<FontManagerServer> &server, uint8_t flags, uint8_t permMode)
+{
+    ApplyObserverPermission(permMode);
+    if ((flags & NULL_OBSERVER_BIT) != 0) {
+        (void)server->OnFontObserver(nullptr);
+    } else {
+        sptr<IFontClientObserver> observer = new (std::nothrow) FuzzFontClientObserver();
+        if (observer != nullptr) {
+            (void)server->OnFontObserver(observer);
+            if ((flags & REPEAT_OBSERVER_BIT) != 0) {
+                (void)server->OnFontObserver(observer);
+            }
+        }
+    }
+    (void)server->OffFontObserver();
+
+    auto noHandlerServer = GetNoHandlerServer();
+    if (noHandlerServer != nullptr) {
+        (void)noHandlerServer->DataMigration(nullptr);
+    }
+    PermissionCommon::ResetTokenAndUid();
+}
 } // namespace
 
 void ServiceObserverFuzz(const uint8_t *input, size_t size)
 {
-    if (input == nullptr || size < 2) {
+    if (input == nullptr || size < MIN_INPUT_SIZE) {
         return;
     }
     auto server = GetFontManagerServer();
@@ -129,7 +172,7 @@ void ServiceObserverFuzz(const uint8_t *input, size_t size)
 
     uint8_t flags = input[0];
     uint8_t permMode = input[1];
-    size_t offset = 2;
+    size_t offset = MIN_INPUT_SIZE;
 
     int32_t rawUserId = INVALID_USER_ID;
     if (size - offset >= sizeof(int32_t)) {
@@ -138,51 +181,15 @@ void ServiceObserverFuzz(const uint8_t *input, size_t size)
     }
     std::string fuzzStr = (offset < size) ? NewString(input + offset, size - offset) : "";
 
-    // 1. Exercise ParseUserIdFromReason with arbitrary fuzzed reason value.
     SystemAbilityOnDemandReason reason;
     reason.SetName(REASON_USER_STOPPING);
     reason.SetValue(fuzzStr);
     (void)server->ParseUserIdFromReason(reason);
 
-    // 2. Exercise CleanupUserScopeFonts with invalid or isolated test userId.
     int32_t safeUserId = (rawUserId < 0) ? rawUserId : SAFE_TEST_USER_ID;
     server->CleanupUserScopeFonts(safeUserId);
-
-    // 3. Exercise FontManagerEventSubscriber::OnReceiveEvent.
     ExerciseCommonEvent(server, flags, safeUserId, fuzzStr);
-
-    // 4. Exercise OnFontObserver / OffFontObserver & DataMigration null-handler paths.
-    PermissionCommon::ResetUid();
-    if ((permMode & 0x01) == 0) {
-        PermissionCommon::RemovePermission();
-    } else {
-        PermissionCommon::GrantPermission({
-            "ohos.permission.MANAGE_LOCAL_ACCOUNTS",
-            "ohos.permission.UPDATE_FONT",
-            "ohos.permission.UPDATE_SCOPE_FONT",
-        });
-        PermissionCommon::SetUid();
-    }
-
-    if ((flags & 0x02) != 0) {
-        (void)server->OnFontObserver(nullptr);
-    } else {
-        sptr<IFontClientObserver> observer = new (std::nothrow) FuzzFontClientObserver();
-        if (observer != nullptr) {
-            (void)server->OnFontObserver(observer);
-            if ((flags & 0x04) != 0) {
-                (void)server->OnFontObserver(observer);
-            }
-        }
-    }
-    (void)server->OffFontObserver();
-
-    auto noHandlerServer = GetNoHandlerServer();
-    if (noHandlerServer != nullptr) {
-        (void)noHandlerServer->DataMigration(nullptr);
-    }
-
-    PermissionCommon::ResetTokenAndUid();
+    ExerciseObserverAndMigration(server, flags, permMode);
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)

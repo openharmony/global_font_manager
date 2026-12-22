@@ -30,6 +30,7 @@ namespace OHOS {
 namespace Global {
 namespace FontManager {
 namespace {
+constexpr size_t HEADER_SIZE = 2;
 constexpr uint8_t PERM_MODE_COUNT = 3;
 constexpr uint8_t USERID_MODE_COUNT = 3;
 constexpr uint8_t USE_TEMP_FD_BIT = 0x04;
@@ -88,7 +89,7 @@ void ApplyPermissionMode(uint8_t mode)
 
 void ServiceFontWithUserIdFuzz(const uint8_t *input, size_t size)
 {
-    if (input == nullptr || size < sizeof(uint8_t) * 2) {
+    if (input == nullptr || size < HEADER_SIZE) {
         return;
     }
     auto server = GetFontManagerServer();
@@ -99,7 +100,7 @@ void ServiceFontWithUserIdFuzz(const uint8_t *input, size_t size)
 
     uint8_t permMode = input[0];
     uint8_t userIdMode = input[1];
-    size_t offset = 2;
+    size_t offset = HEADER_SIZE;
 
     int32_t rawUserId = TEST_USER_ID;
     if (size - offset >= sizeof(int32_t)) {

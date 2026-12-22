@@ -49,6 +49,10 @@ namespace OHOS {
 namespace Global {
 namespace FontManager {
 namespace {
+constexpr uint8_t EVENT_TYPE_COUNT = 3;
+constexpr uint8_t VALID_LISTENER_BIT = 0x01;
+constexpr uint8_t VALID_OBSERVER_BIT = 0x02;
+constexpr uint8_t REPEAT_OBSERVER_BIT = 0x04;
 constexpr int32_t INVALID_SA_ID = 999999;
 constexpr int32_t TEST_USER_ID = 100;
 const std::string DEV_NULL_PATH = "/dev/null";
@@ -69,12 +73,29 @@ public:
     }
 };
 
+void FuzzLoadCallbacks()
+{
+    sptr<FontSALoadCallback> loadCb = new (std::nothrow) FontSALoadCallback();
+    if (loadCb != nullptr) {
+        loadCb->OnLoadSystemAbilitySuccess(FONT_SA_ID, nullptr);
+        loadCb->OnLoadSystemAbilityFail(FONT_SA_ID);
+    }
+
+    auto loadMgr = FontServiceLoadManager::GetInstance();
+    if (loadMgr != nullptr) {
+        loadMgr->InitStatus();
+        loadMgr->OnLoadSystemAbilitySuccess();
+        loadMgr->OnLoadSystemAbilityFail();
+        (void)loadMgr->UnloadFontService(INVALID_SA_ID);
+    }
+}
+
 // Covers DataMigrationCbAgent, FontClientObserverAgent, FontServiceDeathRecipient,
 // FontSALoadCallback, and FontServiceLoadManager non-blocking paths.
 void FuzzAgentsAndCallbacks(uint8_t flags, int32_t intArg)
 {
     EventData eventData;
-    eventData.event = static_cast<EventType>(flags % 3);
+    eventData.event = static_cast<EventType>(flags % EVENT_TYPE_COUNT);
     eventData.progressPercentage = intArg;
 
     sptr<DataMigrationCbAgent> nullAgent = new (std::nothrow) DataMigrationCbAgent(nullptr);
@@ -108,19 +129,7 @@ void FuzzAgentsAndCallbacks(uint8_t flags, int32_t intArg)
         nullRecipient->OnRemoteDied(remote);
     }
 
-    sptr<FontSALoadCallback> loadCb = new (std::nothrow) FontSALoadCallback();
-    if (loadCb != nullptr) {
-        loadCb->OnLoadSystemAbilitySuccess(FONT_SA_ID, nullptr);
-        loadCb->OnLoadSystemAbilityFail(FONT_SA_ID);
-    }
-
-    auto loadMgr = FontServiceLoadManager::GetInstance();
-    if (loadMgr != nullptr) {
-        loadMgr->InitStatus();
-        loadMgr->OnLoadSystemAbilitySuccess();
-        loadMgr->OnLoadSystemAbilityFail();
-        (void)loadMgr->UnloadFontService(INVALID_SA_ID);
-    }
+    FuzzLoadCallbacks();
 }
 
 void FuzzPathValidation(const std::string &fuzzStr, int32_t scope)
@@ -155,12 +164,12 @@ void FuzzServiceBackedClientApis(const std::string &fuzzStr, int32_t scope, int3
     (void)kits.InstallFont(DEV_NULL_PATH, outValue);
     (void)kits.UninstallFont(fuzzStr, outValue);
 
-    auto listener = ((flags & 0x01) != 0) ? std::make_shared<FuzzDataMigrationListener>() : nullptr;
+    auto listener = ((flags & VALID_LISTENER_BIT) != 0) ? std::make_shared<FuzzDataMigrationListener>() : nullptr;
     (void)kits.DataMigration(listener);
 
     sptr<IFontClientObserver> observer = new (std::nothrow) FuzzClientObserver();
-    (void)kits.OnFontObserver(((flags & 0x02) != 0) ? observer : nullptr);
-    if ((flags & 0x04) != 0 && observer != nullptr) {
+    (void)kits.OnFontObserver(((flags & VALID_OBSERVER_BIT) != 0) ? observer : nullptr);
+    if ((flags & REPEAT_OBSERVER_BIT) != 0 && observer != nullptr) {
         (void)kits.OnFontObserver(observer);
     }
     (void)kits.OffFontObserver();
