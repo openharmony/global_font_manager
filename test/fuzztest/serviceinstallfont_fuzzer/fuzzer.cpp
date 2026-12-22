@@ -17,24 +17,33 @@
 #include "fuzz_data.h"
 #include "font_define.h"
 #include "font_hilog.h"
-#include "font_service_load_manager.h"
+#include "font_manager_server.h"
 #include "permission_common.h"
 
 namespace OHOS {
 namespace Global {
 namespace FontManager {
+namespace {
+// Local instantiation (no SAMgr/IPC): create the service in-process and call
+// its methods directly, following the ecosystem fuzz pattern used by imf.
+sptr<FontManagerServer> GetFontManagerServer()
+{
+    static sptr<FontManagerServer> server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
+    return server;
+}
+}
+
 void ServiceInstallFuzz(const int32_t fd)
 {
     std::string processName = "ServiceInstallFuzz";
     PermissionCommon::SetFontManagerPermission(processName);
-    OHOS::sptr<OHOS::Global::FontManager::IFontService> service = OHOS::Global::FontManager::FontServiceLoadManager::
-        GetInstance()->GetFontServiceAbility(OHOS::Global::FontManager::FONT_SA_ID);
-    if ((service) == nullptr) {
-        FONT_LOGE("Service is null");
+    auto server = GetFontManagerServer();
+    if (server == nullptr) {
+        FONT_LOGE("Server is null");
         return;
     }
     int32_t result;
-    (void)service->InstallFont(fd, result);
+    (void)server->InstallFont(fd, result);
     PermissionCommon::ResetTokenAndUid();
 }
 

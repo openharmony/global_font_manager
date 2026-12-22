@@ -44,5 +44,9 @@ group("fuzztest") {
     "serviceinstallscopefont_fuzzer:ServiceInstallScopeFontFuzzTest",
     "serviceuninstallscopefont_fuzzer:ServiceUninstallScopeFontFuzzTest",
     "servicegetfontscope_fuzzer:ServiceGetFontScopeFuzzTest",
+    "servicefontwithuserid_fuzzer:ServiceFontWithUserIdFuzzTest",
+    "serviceobserver_fuzzer:ServiceObserverFuzzTest",
+    "serviceonremoterequest_fuzzer:ServiceOnRemoteRequestFuzzTest",
+    "clientapi_fuzzer:ClientApiFuzzTest",
   ]
 }
