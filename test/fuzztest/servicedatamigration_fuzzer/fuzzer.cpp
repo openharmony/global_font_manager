@@ -14,12 +14,23 @@
  */
 #include "fuzzer.h"
 
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "event_handler.h"
 #include "fuzz_data.h"
+#include "font_client_registry.h"
 #include "font_define.h"
 #include "font_hilog.h"
-#include "permission_common.h"
+#include "font_manager.h"
+#include "font_service_stub.h"
 #include "idata_migration_callback.h"
-#include "event_handler.h"
+#include "permission_common.h"
+#include "system_ability.h"
+#include "system_ability_ondemand_reason.h"
 
 // Grant access to the private handler_ so the locally instantiated server can
 // post the migration task (OnStart is never called in the fuzz process).
@@ -40,14 +51,53 @@ public:
 };
 
 namespace {
+constexpr uint8_t SYNC_WAIT_BIT = 0x01;
+
+void DrainAndStopHandler(std::shared_ptr<AppExecFwk::EventHandler> &handler)
+{
+    if (handler == nullptr) {
+        return;
+    }
+    handler->RemoveAllEvents();
+    handler->PostSyncTask([]() {});
+    handler->RemoveAllEvents();
+    auto runner = handler->GetEventRunner();
+    if (runner != nullptr) {
+        runner->Stop();
+    }
+    handler.reset();
+}
+
+// Ensures any in-flight EventRunner task capturing raw `this` finishes and the
+// runner stops before `server` is destroyed during process teardown (prevents
+// ASAN heap-use-after-free in StartDataMigrationTask).
+struct ServerHolder {
+    sptr<FontManagerServer> server;
+
+    ServerHolder()
+    {
+        server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
+        if (server != nullptr) {
+            server->handler_ = std::make_shared<AppExecFwk::EventHandler>(AppExecFwk::EventRunner::Create(true));
+        }
+    }
+
+    ~ServerHolder()
+    {
+        if (server != nullptr) {
+            DrainAndStopHandler(server->handler_);
+        }
+    }
+};
+
 // Local instantiation (no SAMgr/IPC): create the service in-process and call
 // its methods directly, following the ecosystem fuzz pattern used by imf.
 sptr<FontManagerServer> GetFontManagerServer()
 {
-    static sptr<FontManagerServer> server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
-    return server;
+    static ServerHolder holder;
+    return holder.server;
 }
-}
+} // namespace
 
 void ServiceDataMigrationFuzz(const uint8_t *data, size_t size)
 {
@@ -58,21 +108,20 @@ void ServiceDataMigrationFuzz(const uint8_t *data, size_t size)
     PermissionCommon::SetFontManagerPermission(processName);
     sptr<IDataMigrationCallback> cb = new (std::nothrow) FuzzCallback();
     if (cb == nullptr) {
+        PermissionCommon::ResetTokenAndUid();
         return;
     }
     auto server = GetFontManagerServer();
-    if (server == nullptr) {
-        FONT_LOGE("Server is null");
-        return;
-    }
-    if (server->handler_ == nullptr) {
-        server->handler_ = std::make_shared<AppExecFwk::EventHandler>(AppExecFwk::EventRunner::Create(true));
-    }
-    if (server->handler_ == nullptr) {
-        FONT_LOGE("Handler is null");
+    if (server == nullptr || server->handler_ == nullptr) {
+        FONT_LOGE("Server or handler is null");
+        PermissionCommon::ResetTokenAndUid();
         return;
     }
     (void)server->DataMigration(cb);
+    if ((data[0] & SYNC_WAIT_BIT) != 0) {
+        server->handler_->PostSyncTask([]() {});
+        server->handler_->RemoveAllEvents();
+    }
     PermissionCommon::ResetTokenAndUid();
 }
 
