@@ -65,10 +65,45 @@ public:
     }
 };
 
+void DrainAndStopHandler(std::shared_ptr<AppExecFwk::EventHandler> &handler)
+{
+    if (handler == nullptr) {
+        return;
+    }
+    handler->RemoveAllEvents();
+    handler->PostSyncTask([]() {});
+    handler->RemoveAllEvents();
+    auto runner = handler->GetEventRunner();
+    if (runner != nullptr) {
+        runner->Stop();
+    }
+    handler.reset();
+}
+
+struct ServerHolder {
+    sptr<FontManagerServer> server;
+
+    ServerHolder()
+    {
+        server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
+    }
+
+    ~ServerHolder()
+    {
+        if (server == nullptr) {
+            return;
+        }
+        SystemAbilityOnDemandReason stopReason;
+        stopReason.SetName("fuzz_exit");
+        server->OnStop(stopReason);
+        DrainAndStopHandler(server->handler_);
+    }
+};
+
 sptr<FontManagerServer> GetFontManagerServer()
 {
-    static sptr<FontManagerServer> server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
-    return server;
+    static ServerHolder holder;
+    return holder.server;
 }
 
 sptr<FontManagerServer> GetNoHandlerServer()
@@ -93,12 +128,14 @@ void ExerciseLifecycleOnce(const sptr<FontManagerServer> &server)
     // Calling SubscribeCommonEvent again hits the early-return path when subscriber_ != nullptr.
     server->SubscribeCommonEvent();
     server->OnStop(bootReason);
+    DrainAndStopHandler(server->handler_);
 
     SystemAbilityOnDemandReason userStopReason;
     userStopReason.SetName(REASON_USER_STOPPING);
     userStopReason.SetValue(std::to_string(SAFE_TEST_USER_ID));
     server->OnStart(userStopReason);
     server->OnStop(userStopReason);
+    DrainAndStopHandler(server->handler_);
 
     SystemAbilityOnDemandReason defaultReason;
     defaultReason.SetName("ipc_call");
