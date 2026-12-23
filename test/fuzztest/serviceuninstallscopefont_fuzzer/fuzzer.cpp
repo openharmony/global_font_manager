@@ -17,23 +17,41 @@
 #include "fuzz_data.h"
 #include "font_define.h"
 #include "font_hilog.h"
-#include "font_service_load_manager.h"
+#include "font_manager_server.h"
 #include "permission_common.h"
 
 namespace OHOS {
 namespace Global {
 namespace FontManager {
+namespace {
+// Local instantiation (no SAMgr/IPC): create the service in-process and call
+// its methods directly, following the ecosystem fuzz pattern used by imf.
+sptr<FontManagerServer> GetFontManagerServer()
+{
+    static sptr<FontManagerServer> server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
+    return server;
+}
+}
+
 void ServiceUninstallScopeFontFuzz(const std::string &srcPath)
 {
     std::string processName = "ServiceUninstallScopeFontFuzz";
     PermissionCommon::SetFontManagerPermission(processName);
-    auto service = FontServiceLoadManager::GetInstance()->GetFontServiceAbility(FONT_SA_ID);
-    if (service == nullptr) {
-        FONT_LOGE("Service is null");
+    // Reset to ROOT_UID before GrantPermission so ReloadNativeTokenInfo succeeds,
+    // and retain MANAGE_LOCAL_ACCOUNTS + UPDATE_SCOPE_FONT for deeper server paths.
+    PermissionCommon::ResetUid();
+    PermissionCommon::GrantPermission({
+        "ohos.permission.MANAGE_LOCAL_ACCOUNTS",
+        "ohos.permission.UPDATE_SCOPE_FONT",
+    });
+    PermissionCommon::SetUid();
+    auto server = GetFontManagerServer();
+    if (server == nullptr) {
+        FONT_LOGE("Server is null");
         return;
     }
     int32_t result;
-    (void)service->UninstallScopeFont(srcPath, result);
+    (void)server->UninstallScopeFont(srcPath, result);
     PermissionCommon::ResetTokenAndUid();
 }
 

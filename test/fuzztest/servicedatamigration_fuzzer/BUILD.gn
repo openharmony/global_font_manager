@@ -41,7 +41,7 @@ ohos_fuzztest("ServiceDataMigrationFuzzTest") {
 
   deps = [
     "../../../service:font_manager_client",
-    "../../../service:font_manager_server",
+    "../../../service:font_manager_server_static",
     "../../../service:font_service_interface",
     "../../fuzztest:font_manager_fuzz_permission",
   ]

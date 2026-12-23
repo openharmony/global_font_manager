@@ -17,10 +17,15 @@
 #include "fuzz_data.h"
 #include "font_define.h"
 #include "font_hilog.h"
-#include "font_service_load_manager.h"
 #include "permission_common.h"
 #include "idata_migration_callback.h"
+#include "event_handler.h"
+
+// Grant access to the private handler_ so the locally instantiated server can
+// post the migration task (OnStart is never called in the fuzz process).
+#define private public
 #include "font_manager_server.h"
+#undef private
 
 namespace OHOS {
 namespace Global {
@@ -34,6 +39,16 @@ public:
     }
 };
 
+namespace {
+// Local instantiation (no SAMgr/IPC): create the service in-process and call
+// its methods directly, following the ecosystem fuzz pattern used by imf.
+sptr<FontManagerServer> GetFontManagerServer()
+{
+    static sptr<FontManagerServer> server = new (std::nothrow) FontManagerServer(FONT_SA_ID, false);
+    return server;
+}
+}
+
 void ServiceDataMigrationFuzz(const uint8_t *data, size_t size)
 {
     if (data == nullptr || size == 0) {
@@ -45,13 +60,19 @@ void ServiceDataMigrationFuzz(const uint8_t *data, size_t size)
     if (cb == nullptr) {
         return;
     }
-    sptr<OHOS::Global::FontManager::IFontService> service = OHOS::Global::FontManager::FontServiceLoadManager::
-        GetInstance()->GetFontServiceAbility(OHOS::Global::FontManager::FONT_SA_ID);
-    if ((service) == nullptr) {
-        FONT_LOGE("Service is null");
+    auto server = GetFontManagerServer();
+    if (server == nullptr) {
+        FONT_LOGE("Server is null");
         return;
     }
-    (void)service->DataMigration(cb);
+    if (server->handler_ == nullptr) {
+        server->handler_ = std::make_shared<AppExecFwk::EventHandler>(AppExecFwk::EventRunner::Create(true));
+    }
+    if (server->handler_ == nullptr) {
+        FONT_LOGE("Handler is null");
+        return;
+    }
+    (void)server->DataMigration(cb);
     PermissionCommon::ResetTokenAndUid();
 }
 
