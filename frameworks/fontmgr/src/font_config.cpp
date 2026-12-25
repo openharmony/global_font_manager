@@ -71,6 +71,27 @@ std::string FontConfig::SandBoxPathToRealPath(const std::string &path)
     return directory + fileName;
 }
 
+static cJSON *BuildNameArray(const std::vector<std::string> &names)
+{
+    cJSON *nameArr = cJSON_CreateArray();
+    if (nameArr == nullptr) {
+        return nullptr;
+    }
+    for (const auto &name : names) {
+        cJSON *nameItem = cJSON_CreateString(name.c_str());
+        if (nameItem == nullptr) {
+            cJSON_Delete(nameArr);
+            return nullptr;
+        }
+        if (!cJSON_AddItemToArray(nameArr, nameItem)) {
+            cJSON_Delete(nameItem);
+            cJSON_Delete(nameArr);
+            return nullptr;
+        }
+    }
+    return nameArr;
+}
+
 void FontConfig::RefreshFullNames(cJSON *jsonValue)
 {
     cJSON *fontList = cJSON_GetObjectItem(jsonValue, "fontlist");
@@ -86,15 +107,17 @@ void FontConfig::RefreshFullNames(cJSON *jsonValue)
         }
         std::string realPath = SandBoxPathToRealPath(pathVal->valuestring);
         std::vector<std::string> freshNames = FontManagerUtils::GetFullNamesByPath(realPath);
-        cJSON *newNameArr = cJSON_CreateArray();
+        cJSON *newNameArr = BuildNameArray(freshNames);
         if (newNameArr == nullptr) {
             continue;
         }
-        for (const auto &name : freshNames) {
-            cJSON_AddItemToArray(newNameArr, cJSON_CreateString(name.c_str()));
+        if (cJSON_GetObjectItem(item, FONT_FULL_NAME) != nullptr) {
+            if (!cJSON_ReplaceItemInObject(item, FONT_FULL_NAME, newNameArr)) {
+                cJSON_Delete(newNameArr);
+            }
+        } else if (!cJSON_AddItemToObject(item, FONT_FULL_NAME, newNameArr)) {
+            cJSON_Delete(newNameArr);
         }
-        cJSON_DeleteItemFromObject(item, FONT_FULL_NAME);
-        cJSON_AddItemToObject(item, FONT_FULL_NAME, newNameArr);
     }
 }
 
@@ -471,7 +494,7 @@ bool FontConfig::InsertScopeFontRecord(const FontRecordInfo &record)
         return false;
     }
     cJSON *fontList = cJSON_GetObjectItem(jsonValue, "fontlist");
-    if (fontList == nullptr) {
+    if (!cJSON_IsArray(fontList)) {
         cJSON_Delete(jsonValue);
         return false;
     }

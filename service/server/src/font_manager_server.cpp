@@ -199,9 +199,15 @@ int32_t FontManagerServer::DataMigrationInner(const sptr<IDataMigrationCallback>
 
 void FontManagerServer::StartDataMigrationTask(const sptr<IDataMigrationCallback>& callback)
 {
-    RemoveUnloadFontServiceTask();
+    {
+        std::lock_guard<std::mutex> lock(unloadMutex_);
+        RemoveUnloadFontServiceTask();
+    }
     DataMigrationManager::GetInstance()->DataMigration(callback);
-    isDataMigrationing_ = false;
+    {
+        std::lock_guard<std::mutex> lock(unloadMutex_);
+        isDataMigrationing_ = false;
+    }
     FONT_LOGI("FontManagerServer DataMigration finish.");
     AddUnloadFontServiceTask();
 }
@@ -213,6 +219,7 @@ void FontManagerServer::AddUnloadFontServiceTask()
         return;
     }
     auto task = [this]() {
+        std::lock_guard<std::mutex> lock(unloadMutex_);
         if (callingCount_ != 0 || isDataMigrationing_ ||
             FontClientRegistry::GetInstance()->GetClientCount() > 0) {
             return;

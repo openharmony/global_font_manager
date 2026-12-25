@@ -77,14 +77,17 @@ int HisyseventAdapter::CollectDataMigrationState(const std::vector<int32_t> &use
 std::uint64_t HisyseventAdapter::GetDataPartitionRemainSize()
 {
     std::string partitionName = DATA_PARTITION_NAME;
-    struct statfs stat;
-    if (statfs(partitionName.c_str(), &stat) != 0) {
+    struct statfs stat {};
+    if (statfs(partitionName.c_str(), &stat) != 0 || stat.f_bsize <= 0) {
         return std::numeric_limits<uint64_t>::max();
     }
-    const std::uint64_t blockSize = stat.f_bsize;
-    const std::uint64_t freeBlocks = stat.f_bavail;
-    const std::uint64_t freeSize = freeBlocks * blockSize;
+    const std::uint64_t blockSize = static_cast<std::uint64_t>(stat.f_bsize);
+    const std::uint64_t freeBlocks = static_cast<std::uint64_t>(stat.f_bavail);
     constexpr std::uint64_t mb = 1024ull * 1024ull;
+    if (freeBlocks > std::numeric_limits<uint64_t>::max() / blockSize) {
+        return (freeBlocks / mb) * blockSize;
+    }
+    const std::uint64_t freeSize = freeBlocks * blockSize;
     return freeSize / mb;
 }
 

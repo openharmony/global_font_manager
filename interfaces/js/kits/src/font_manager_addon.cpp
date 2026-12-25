@@ -191,10 +191,17 @@ napi_value FontManagerAddon::GetResult(napi_env env, std::unique_ptr<FontNapiCal
     if (callback == nullptr) {
         return result;
     }
-    napi_create_promise(env, &callback->deferred_, &result);
+    if (napi_create_promise(env, &callback->deferred_, &result) != napi_ok) {
+        FONT_LOGE("Failed to create promise for %{public}s", name.c_str());
+        return nullptr;
+    }
 
     napi_value resource = nullptr;
-    napi_create_string_utf8(env, name.c_str(), NAPI_AUTO_LENGTH, &resource);
+    if (napi_create_string_utf8(env, name.c_str(), NAPI_AUTO_LENGTH, &resource) != napi_ok) {
+        FONT_LOGE("Failed to create resource name for %{public}s", name.c_str());
+        RejectDeferredOnError(env, callback);
+        return result;
+    }
     if (napi_create_async_work(env, nullptr, resource, execute, FontManagerAddon::Complete,
         static_cast<void*>(callback.get()), &callback->work_) != napi_ok) {
         FONT_LOGE("Failed to create async work for %{public}s", name.c_str());
@@ -321,7 +328,9 @@ napi_value FontManagerAddon::ProcessFontByValue(
     napi_value argv[ARGS_SIZE_ONE] = {nullptr};
     napi_value thisVar = nullptr;
     void *data = nullptr;
-    napi_get_cb_info(env, info, &argc, argv, &thisVar, &data);
+    if (napi_get_cb_info(env, info, &argc, argv, &thisVar, &data) != napi_ok) {
+        argc = 0;
+    }
     std::unique_ptr<FontNapiCallback> callback = std::make_unique<FontNapiCallback>();
     callback->value_ = GetResNameOrPath(env, argc, argv);
     FONT_LOGD("ProcessFontByValue callback->value_= %{public}s", callback->value_.c_str());
@@ -334,9 +343,8 @@ std::string FontManagerAddon::GetResNameOrPath(napi_env env, size_t argc, napi_v
         return "";
     }
 
-    napi_valuetype valuetype;
-    napi_typeof(env, argv[0], &valuetype);
-    if (valuetype != napi_string) {
+    napi_valuetype valuetype = napi_undefined;
+    if (napi_typeof(env, argv[ARRAY_SUBCRIPTOR_ZERO], &valuetype) != napi_ok || valuetype != napi_string) {
         FONT_LOGE("Invalid param, not string");
         return "";
     }
@@ -370,20 +378,20 @@ napi_value FontManagerAddon::DataMigrationInner(napi_env env, AbilityRuntime::Na
         return CreateJsUndefined(env);
     }
     napi_value value = info.argv[ARGS_ZERO];
-    napi_valuetype valuetype;
+    napi_valuetype valuetype = napi_undefined;
     napi_status ret = napi_typeof(env, value, &valuetype);
     if (ret != napi_ok || valuetype != napi_object) {
         FONT_LOGE("Callback(info->argv[0]) is not object.");
         napi_throw(env, CreateJsError(env, static_cast<int32_t>(ERR_INVALID_PARAM)));
         return CreateJsUndefined(env);
     }
-    napi_value onHeartBeatValue;
+    napi_value onHeartBeatValue = nullptr;
     NAPI_CALL(env, napi_get_named_property(env, value, "onHeartBeat", &onHeartBeatValue));
     auto heartBeatCallback = std::make_shared<JsFuncRefHolder>(env, onHeartBeatValue);
-    napi_value onProgressValue;
+    napi_value onProgressValue = nullptr;
     NAPI_CALL(env, napi_get_named_property(env, value, "onProgress", &onProgressValue));
     auto progressCallback = std::make_shared<JsFuncRefHolder>(env, onProgressValue);
-    napi_value onResultValue;
+    napi_value onResultValue = nullptr;
     NAPI_CALL(env, napi_get_named_property(env, value, "onResult", &onResultValue));
     auto resultCallback = std::make_shared<JsFuncRefHolder>(env, onResultValue);
     auto listener = std::make_shared<JsDataMigrationListener>(env, heartBeatCallback, progressCallback,
@@ -420,13 +428,18 @@ static std::string GetScopeFontErrMsg(int32_t errCode)
 napi_value FontManagerAddon::CreateFontScopeEnum(napi_env env)
 {
     napi_value result = nullptr;
-    napi_create_object(env, &result);
+    if (napi_create_object(env, &result) != napi_ok || result == nullptr) {
+        FONT_LOGE("CreateFontScopeEnum: create object failed");
+        return CreateJsUndefined(env);
+    }
     napi_value appVal = nullptr;
     napi_value sessionVal = nullptr;
-    napi_create_int32(env, FONT_SCOPE_APP, &appVal);
-    napi_create_int32(env, FONT_SCOPE_SESSION, &sessionVal);
-    napi_set_named_property(env, result, "APP", appVal);
-    napi_set_named_property(env, result, "SESSION", sessionVal);
+    if (napi_create_int32(env, FONT_SCOPE_APP, &appVal) == napi_ok && appVal != nullptr) {
+        napi_set_named_property(env, result, "APP", appVal);
+    }
+    if (napi_create_int32(env, FONT_SCOPE_SESSION, &sessionVal) == napi_ok && sessionVal != nullptr) {
+        napi_set_named_property(env, result, "SESSION", sessionVal);
+    }
     return result;
 }
 
@@ -486,29 +499,34 @@ static bool ParseOnServiceDiedCallback(napi_env env, napi_callback_info info, na
     napi_value argv[ARGS_SIZE_ONE] = {nullptr};
     napi_value thisVar = nullptr;
     void *data = nullptr;
-    napi_get_cb_info(env, info, &argc, argv, &thisVar, &data);
-    if (argc != ARGS_SIZE_ONE) {
+    if (napi_get_cb_info(env, info, &argc, argv, &thisVar, &data) != napi_ok || argc != ARGS_SIZE_ONE) {
         napi_throw(env, CreateJsError(env, ERR_INVALID_PARAM, GetScopeFontErrMsg(ERR_INVALID_PARAM)));
         return false;
     }
-    napi_get_named_property(env, argv[ARRAY_SUBCRIPTOR_ZERO], "onServiceDied", &onDied);
-    napi_valuetype type;
-    napi_typeof(env, onDied, &type);
-    if (type != napi_function) {
+    napi_valuetype argType = napi_undefined;
+    if (napi_typeof(env, argv[ARRAY_SUBCRIPTOR_ZERO], &argType) != napi_ok || argType != napi_object) {
+        napi_throw(env, CreateJsError(env, ERR_INVALID_PARAM, GetScopeFontErrMsg(ERR_INVALID_PARAM)));
+        return false;
+    }
+    if (napi_get_named_property(env, argv[ARRAY_SUBCRIPTOR_ZERO], "onServiceDied", &onDied) != napi_ok) {
+        napi_throw(env, CreateJsError(env, ERR_INVALID_PARAM, GetScopeFontErrMsg(ERR_INVALID_PARAM)));
+        return false;
+    }
+    napi_valuetype type = napi_undefined;
+    if (napi_typeof(env, onDied, &type) != napi_ok || type != napi_function) {
         napi_throw(env, CreateJsError(env, ERR_INVALID_PARAM, GetScopeFontErrMsg(ERR_INVALID_PARAM)));
         return false;
     }
     return true;
 }
 
-// Create TSFN from the JS callback, acquire an extra reference, and build
-// the death-recipient agent. Returns nullptr on failure (error already thrown).
-static sptr<FontClientObserverAgent> CreateFontObserverAgent(
-    napi_env env, napi_value onDied, std::shared_ptr<FontObserverTsfnCtx>& outCtx)
+static napi_threadsafe_function CreateObserverTsfn(napi_env env, napi_value onDied)
 {
     napi_value workName = nullptr;
-    napi_create_string_utf8(env, "FontServiceDied", NAPI_AUTO_LENGTH, &workName);
-    outCtx = std::make_shared<FontObserverTsfnCtx>();
+    if (napi_create_string_utf8(env, "FontServiceDied", NAPI_AUTO_LENGTH, &workName) != napi_ok) {
+        FONT_LOGE("OnFontObserver: create workName failed");
+        return nullptr;
+    }
     napi_threadsafe_function newTsfn = nullptr;
     napi_status status = napi_create_threadsafe_function(
         env, onDied, nullptr, workName, 0, 1,
@@ -516,11 +534,28 @@ static sptr<FontClientObserverAgent> CreateFontObserverAgent(
         FontObserverTsfnCallJs, &newTsfn);
     if (status != napi_ok || newTsfn == nullptr) {
         FONT_LOGE("OnFontObserver: napi_create_threadsafe_function failed: %{public}d", status);
+        return nullptr;
+    }
+    if (napi_acquire_threadsafe_function(newTsfn) != napi_ok) {
+        FONT_LOGE("OnFontObserver: napi_acquire_threadsafe_function failed");
+        napi_release_threadsafe_function(newTsfn, napi_tsfn_release);
+        return nullptr;
+    }
+    return newTsfn;
+}
+
+// Create TSFN from the JS callback, acquire an extra reference, and build
+// the death-recipient agent. Returns nullptr on failure (error already thrown).
+static sptr<FontClientObserverAgent> CreateFontObserverAgent(
+    napi_env env, napi_value onDied, std::shared_ptr<FontObserverTsfnCtx>& outCtx)
+{
+    napi_threadsafe_function newTsfn = CreateObserverTsfn(env, onDied);
+    if (newTsfn == nullptr) {
         napi_throw(env, CreateJsError(env, ERR_SYSTEM_ERROR, GetScopeFontErrMsg(ERR_SYSTEM_ERROR)));
         return nullptr;
     }
+    outCtx = std::make_shared<FontObserverTsfnCtx>();
     outCtx->tsfn = newTsfn;
-    napi_acquire_threadsafe_function(outCtx->tsfn);
     auto agent = sptr<FontClientObserverAgent>::MakeSptr(
         [ctx = outCtx]() {
             // The env cleanup hook may have already claimed and destroyed the TSFN.
@@ -534,8 +569,8 @@ static sptr<FontClientObserverAgent> CreateFontObserverAgent(
             }
         });
     if (agent == nullptr) {
-        napi_release_threadsafe_function(outCtx->tsfn, napi_tsfn_release);
-        napi_release_threadsafe_function(outCtx->tsfn, napi_tsfn_release);
+        napi_release_threadsafe_function(newTsfn, napi_tsfn_release);
+        napi_release_threadsafe_function(newTsfn, napi_tsfn_release);
         outCtx->tsfn = nullptr;
         napi_throw(env, CreateJsError(env, ERR_SYSTEM_ERROR, GetScopeFontErrMsg(ERR_SYSTEM_ERROR)));
         return nullptr;
@@ -554,7 +589,16 @@ napi_value FontManagerAddon::OnFontObserver(napi_env env, napi_callback_info inf
     if (agent == nullptr) {
         return CreateJsUndefined(env);
     }
-    auto* cleanupData = new FontObserverCleanupData{ctx};
+    auto* cleanupData = new (std::nothrow) FontObserverCleanupData{ctx};
+    if (cleanupData == nullptr) {
+        FONT_LOGE("OnFontObserver: alloc cleanupData failed");
+        napi_threadsafe_function handle = ctx->tsfn.exchange(nullptr, std::memory_order_acq_rel);
+        if (handle != nullptr) {
+            napi_release_threadsafe_function(handle, napi_tsfn_abort);
+        }
+        napi_throw(env, CreateJsError(env, ERR_SYSTEM_ERROR, GetScopeFontErrMsg(ERR_SYSTEM_ERROR)));
+        return CreateJsUndefined(env);
+    }
     napi_status hookStatus = napi_add_env_cleanup_hook(env, FontObserverEnvCleanup, cleanupData);
     if (hookStatus != napi_ok) {
         FONT_LOGE("OnFontObserver: napi_add_env_cleanup_hook failed: %{public}d", hookStatus);
@@ -590,18 +634,19 @@ napi_value FontManagerAddon::ProcessScopeFont(napi_env env, napi_callback_info i
     napi_value argv[ARGS_SIZE_TWO] = {nullptr, nullptr};
     napi_value thisVar = nullptr;
     void *data = nullptr;
-    napi_get_cb_info(env, info, &argc, argv, &thisVar, &data);
+    if (napi_get_cb_info(env, info, &argc, argv, &thisVar, &data) != napi_ok) {
+        argc = 0;
+    }
     std::unique_ptr<FontNapiCallback> callback = std::make_unique<FontNapiCallback>();
     callback->isVoidResult_ = true;
-    callback->value_ = GetResNameOrPath(env, 1, argv);
+    callback->value_ = GetResNameOrPath(env, argc, argv);
     if (callback->value_.empty() && argc > 0) {
         callback->SetErrorMsg(GetScopeFontErrMsg(ERR_INVALID_PARAM), ERR_INVALID_PARAM);
     }
     if (hasScopeArg && argc >= ARGS_SIZE_TWO) {
-        napi_valuetype type;
-        napi_typeof(env, argv[1], &type);
-        if (type == napi_number) {
-            napi_get_value_int32(env, argv[1], &callback->scope_);
+        napi_valuetype type = napi_undefined;
+        if (napi_typeof(env, argv[ARGS_SIZE_ONE], &type) == napi_ok && type == napi_number) {
+            napi_get_value_int32(env, argv[ARGS_SIZE_ONE], &callback->scope_);
         }
     }
     return GetResult(env, callback, name, execute);
@@ -653,7 +698,9 @@ napi_value FontManagerAddon::ProcessScopeFontQuery(napi_env env, napi_callback_i
     napi_value argv[ARGS_SIZE_ONE] = {nullptr};
     napi_value thisVar = nullptr;
     void *data = nullptr;
-    napi_get_cb_info(env, info, &argc, argv, &thisVar, &data);
+    if (napi_get_cb_info(env, info, &argc, argv, &thisVar, &data) != napi_ok) {
+        argc = 0;
+    }
     std::unique_ptr<FontNapiCallback> callback = std::make_unique<FontNapiCallback>();
     callback->isQuery_ = true;
     callback->value_ = GetResNameOrPath(env, argc, argv);

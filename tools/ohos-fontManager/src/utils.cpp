@@ -20,9 +20,19 @@
 int OutputSuccess(cJSON *data)
 {
     cJSON *response = cJSON_CreateObject();
+    if (response == nullptr) {
+        cJSON_Delete(data);
+        CLI_LOG("Failed to create response object: out of memory");
+        return 1;
+    }
     cJSON_AddStringToObject(response, "type", "result");
     cJSON_AddStringToObject(response, "status", "success");
-    cJSON_AddItemToObject(response, "data", data);
+    if (data != nullptr && !cJSON_AddItemToObject(response, "data", data)) {
+        cJSON_Delete(data);
+        cJSON_Delete(response);
+        CLI_LOG("Failed to attach response data: out of memory");
+        return 1;
+    }
     char *jsonStr = cJSON_PrintUnformatted(response);
     if (jsonStr != nullptr) {
         (void)fprintf(stdout, "%s\n", jsonStr);
@@ -37,6 +47,10 @@ int OutputSuccess(cJSON *data)
 int OutputError(const std::string &code, const std::string &message, const std::string &suggestion)
 {
     cJSON *response = cJSON_CreateObject();
+    if (response == nullptr) {
+        CLI_LOG("Failed to create error response object: out of memory");
+        return 1;
+    }
     cJSON_AddStringToObject(response, "type", "result");
     cJSON_AddStringToObject(response, "status", "failed");
     cJSON_AddStringToObject(response, "errCode", code.c_str());

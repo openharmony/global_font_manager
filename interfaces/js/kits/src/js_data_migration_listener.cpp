@@ -42,6 +42,10 @@ JsDataMigrationListener::~JsDataMigrationListener()
 
 void JsDataMigrationListener::CallJsMethod(napi_ref funcRef, const napi_value* argv, size_t argc)
 {
+    if (funcRef == nullptr) {
+        FONT_LOGE("JsDataMigrationListener CallJsMethod funcRef is null.");
+        return;
+    }
     napi_value method = nullptr;
     if (napi_get_reference_value(env_, funcRef, &method) != napi_ok) {
         FONT_LOGE("JsDataMigrationListener CallJsMethod failed to get method from reference.");
@@ -91,8 +95,7 @@ void JsDataMigrationListener::DoHeartbeatCallback()
         FONT_LOGE("DoHeartbeatCallback heartBeatCallback_ is nullptr.");
         return;
     }
-    napi_value params[ARGS_ZERO];
-    return CallJsMethod(heartBeatCallback_->Get(), params, ARGS_ZERO);
+    return CallJsMethod(heartBeatCallback_->Get(), nullptr, ARGS_ZERO);
 }
 
 void JsDataMigrationListener::DoProgressCallback(const EventData& eventData)
@@ -101,15 +104,24 @@ void JsDataMigrationListener::DoProgressCallback(const EventData& eventData)
         FONT_LOGE("DoProgressCallback progressCallback_ is nullptr.");
         return;
     }
-    napi_value progressData;
-    napi_create_object(env_, &progressData);
-    napi_value value;
-    napi_create_int32(env_, static_cast<int32_t>(eventData.timeRemaining), &value);
+    napi_value progressData = nullptr;
+    if (napi_create_object(env_, &progressData) != napi_ok || progressData == nullptr) {
+        FONT_LOGE("DoProgressCallback failed to create progressData object.");
+        return;
+    }
+    napi_value value = nullptr;
+    if (napi_create_int32(env_, static_cast<int32_t>(eventData.timeRemaining), &value) != napi_ok) {
+        FONT_LOGE("DoProgressCallback failed to create timeRemaining.");
+        return;
+    }
     napi_set_named_property(env_, progressData, "timeRemaining", value);
-    napi_create_int32(env_, static_cast<int32_t>(eventData.progressPercentage), &value);
+    value = nullptr;
+    if (napi_create_int32(env_, static_cast<int32_t>(eventData.progressPercentage), &value) != napi_ok) {
+        FONT_LOGE("DoProgressCallback failed to create progressPercentage.");
+        return;
+    }
     napi_set_named_property(env_, progressData, "progressPercentage", value);
-    napi_value params[ARGS_ONE];
-    params[0] = progressData;
+    napi_value params[ARGS_ONE] = {progressData};
     return CallJsMethod(progressCallback_->Get(), params, ARGS_ONE);
 }
 
@@ -119,10 +131,12 @@ void JsDataMigrationListener::DoResultCallback(const EventData& eventData)
         FONT_LOGE("DoResultCallback resultCallback_ is nullptr.");
         return;
     }
-    napi_value value;
-    napi_create_int32(env_, static_cast<int32_t>(eventData.progressResult), &value);
-    napi_value params[ARGS_ONE];
-    params[0] = value;
+    napi_value value = nullptr;
+    if (napi_create_int32(env_, static_cast<int32_t>(eventData.progressResult), &value) != napi_ok) {
+        FONT_LOGE("DoResultCallback failed to create progressResult.");
+        return;
+    }
+    napi_value params[ARGS_ONE] = {value};
     return CallJsMethod(resultCallback_->Get(), params, ARGS_ONE);
 }
 } // namespace FontManager

@@ -1514,6 +1514,46 @@ HWTEST_F(FontConfigTest, FontConfigFuncTest093, TestSize.Level1)
     EXPECT_FALSE(this->config_.InsertFontRecord(fontFullPath, fullName));
 }
 
+/**
+ * @tc.name: FontConfigFuncTest094
+ * @tc.desc: Test InsertScopeFontRecord rejects a non-array fontlist
+ * @tc.type: FUNC
+ */
+HWTEST_F(FontConfigTest, FontConfigFuncTest094, TestSize.Level1)
+{
+    FontManagerUtils::CreateFileWithPermission(FONT_CONFIG_FILE_TEST,
+        R"({"fontlist": "invalid", "version": "7.0"})");
+    FontRecordInfo record;
+    record.fontPath = INSTALL_PATH_TEST + "app_1001/TestFont_Sans.ttf";
+    record.fullNames = {"TestFont-Sans"};
+    record.scope = FONT_SCOPE_APP;
+    record.srcPath = "file://apps/test/TestFont_Sans.ttf";
+    record.appIdentifier = "app_1001";
+    record.bundleName = "com.example.test";
+    EXPECT_FALSE(this->config_.InsertScopeFontRecord(record));
+}
+
+/**
+ * @tc.name: FontConfigFuncTest095
+ * @tc.desc: Test RefreshFullNames adds fullname when missing and replaces when present
+ * @tc.type: FUNC
+ */
+HWTEST_F(FontConfigTest, FontConfigFuncTest095, TestSize.Level1)
+{
+    cJSON *jsonValue = cJSON_Parse(
+        R"({"fontlist":[{"fontfullpath":"/data/test/nonexistent_a.ttf"},)"
+        R"({"fontfullpath":"/data/test/nonexistent_b.ttf","fullname":["OldName"]}]})");
+    ASSERT_NE(jsonValue, nullptr);
+    this->config_.RefreshFullNames(jsonValue);
+    cJSON *fontList = cJSON_GetObjectItem(jsonValue, "fontlist");
+    ASSERT_TRUE(cJSON_IsArray(fontList));
+    cJSON *firstItem = cJSON_GetArrayItem(fontList, 0);
+    cJSON *secondItem = cJSON_GetArrayItem(fontList, 1);
+    EXPECT_TRUE(cJSON_IsArray(cJSON_GetObjectItem(firstItem, "fullname")));
+    EXPECT_TRUE(cJSON_IsArray(cJSON_GetObjectItem(secondItem, "fullname")));
+    cJSON_Delete(jsonValue);
+}
+
 }  // namespace FontManager
 }  // namespace Global
 }  // namespace OHOS

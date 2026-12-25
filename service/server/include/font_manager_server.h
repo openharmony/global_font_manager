@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include "event_handler.h"
 #include "font_service_stub.h"
 #include "system_ability.h"
@@ -85,16 +86,23 @@ private:
         CallingCountGuard(FontManagerServer *server, bool checkClientCount)
             : server_(server), checkClientCount_(checkClientCount)
         {
+            std::lock_guard<std::mutex> lock(server_->unloadMutex_);
             server_->RemoveUnloadFontServiceTask();
             ++server_->callingCount_;
         }
         ~CallingCountGuard()
         {
-            --server_->callingCount_;
-            if (server_->callingCount_ == 0) {
-                if (!checkClientCount_ || FontClientRegistry::GetInstance()->GetClientCount() == 0) {
-                    server_->AddUnloadFontServiceTask();
+            bool shouldScheduleUnload = false;
+            {
+                std::lock_guard<std::mutex> lock(server_->unloadMutex_);
+                --server_->callingCount_;
+                if (server_->callingCount_ == 0) {
+                    shouldScheduleUnload = !checkClientCount_ ||
+                        FontClientRegistry::GetInstance()->GetClientCount() == 0;
                 }
+            }
+            if (shouldScheduleUnload) {
+                server_->AddUnloadFontServiceTask();
             }
         }
         CallingCountGuard(const CallingCountGuard &) = delete;
@@ -105,6 +113,7 @@ private:
     };
     std::shared_ptr<AppExecFwk::EventHandler> handler_;
     std::shared_ptr<EventFwk::CommonEventSubscriber> subscriber_;
+    std::mutex unloadMutex_;
     std::atomic_uint callingCount_ {0};
     std::atomic<bool> isDataMigrationing_ {false};
 };
