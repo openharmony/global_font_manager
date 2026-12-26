@@ -680,7 +680,7 @@ HWTEST_F(FontManagerUtilsTest, DeleteDirNonDirectoryTest001, TestSize.Level1)
 {
     std::string filePath = "/data/test/test_delete_dir_regular_file.txt";
     ASSERT_TRUE(FontManagerUtils::CreateFileWithPermission(filePath, "hello"));
-    EXPECT_NO_THROW(FontManagerUtils::DeleteDir(filePath, false));
+    FontManagerUtils::DeleteDir(filePath, false);
     EXPECT_TRUE(FontManagerUtils::CheckPathExist(filePath));
     EXPECT_TRUE(FontManagerUtils::RemoveFile(filePath));
 }
