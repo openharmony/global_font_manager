@@ -75,8 +75,12 @@ bool FontManagerUtils::CheckAndInitScopeFontPath(const std::string &installPath)
 
 void FontManagerUtils::ClearAllTempFileDir()
 {
+    ClearAllTempFileDir(GetAllCreatedUserIds());
+}
+
+void FontManagerUtils::ClearAllTempFileDir(const std::vector<int32_t> &userIds)
+{
     FONT_LOGI("FontManagerUtils::ClearAllTempFileDir begin.");
-    auto userIds = GetAllCreatedUserIds();
     for (const auto &userId : userIds) {
         std::string installPath = INSTALL_PATH_PREFIX + std::to_string(userId) + INSTALL_PATH_SUFFIX;
         if (CheckPathExist(installPath + TEMP_FILE)) {
@@ -87,8 +91,12 @@ void FontManagerUtils::ClearAllTempFileDir()
 
 void FontManagerUtils::CleanupScopeFontDirs()
 {
+    CleanupScopeFontDirs(GetAllCreatedUserIds());
+}
+
+void FontManagerUtils::CleanupScopeFontDirs(const std::vector<int32_t> &userIds)
+{
     FONT_LOGI("FontManagerUtils::CleanupScopeFontDirs begin.");
-    auto userIds = GetAllCreatedUserIds();
     for (const auto &userId : userIds) {
         std::string installPath = INSTALL_PATH_PREFIX + std::to_string(userId) + INSTALL_PATH_SUFFIX;
         if (!CheckPathExist(installPath)) {

@@ -41,7 +41,9 @@ public:
     static void DeleteDir(const std::string &rootPath, bool isDeleteRootDir);
     static std::vector<int32_t> GetAllCreatedUserIds();
     static void ClearAllTempFileDir();
+    static void ClearAllTempFileDir(const std::vector<int32_t> &userIds);
     static void CleanupScopeFontDirs();
+    static void CleanupScopeFontDirs(const std::vector<int32_t> &userIds);
     static void CleanupAllScopeFontDirs();
     static void CleanupAppScopeFontDirs();
     static bool IsValidFontFd(const int32_t &fd);

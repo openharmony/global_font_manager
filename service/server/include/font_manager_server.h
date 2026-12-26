@@ -65,6 +65,7 @@ private:
     int32_t DataMigrationInner(const sptr<IDataMigrationCallback>& callback);
     void AddUnloadFontServiceTask();
     void RemoveUnloadFontServiceTask();
+    bool IsServerIdle() const;
     int32_t CheckPermission();
     int32_t CheckScopeFontPermission();
     std::string GetBundleNameByToken();
@@ -86,9 +87,11 @@ private:
         CallingCountGuard(FontManagerServer *server, bool checkClientCount)
             : server_(server), checkClientCount_(checkClientCount)
         {
-            std::lock_guard<std::mutex> lock(server_->unloadMutex_);
+            {
+                std::lock_guard<std::mutex> lock(server_->unloadMutex_);
+                ++server_->callingCount_;
+            }
             server_->RemoveUnloadFontServiceTask();
-            ++server_->callingCount_;
         }
         ~CallingCountGuard()
         {

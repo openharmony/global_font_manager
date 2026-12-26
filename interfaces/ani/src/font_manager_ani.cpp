@@ -297,8 +297,8 @@ std::string FontManagerAni::ANIStringToStdString(ani_env *env, ani_string ani_st
         FONT_LOGE("ANIStringToStdString: written size %{public}zu exceeds buffer", static_cast<size_t>(written));
         return "";
     }
-    buf.resize(written);
-    return buf;
+    buf[written] = '\0';
+    return std::string(buf.c_str());
 }
 
 void FontManagerAni::ThrowAniError(ani_env *env, ani_int code, const std::string &message)

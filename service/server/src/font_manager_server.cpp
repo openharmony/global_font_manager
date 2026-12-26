@@ -199,10 +199,7 @@ int32_t FontManagerServer::DataMigrationInner(const sptr<IDataMigrationCallback>
 
 void FontManagerServer::StartDataMigrationTask(const sptr<IDataMigrationCallback>& callback)
 {
-    {
-        std::lock_guard<std::mutex> lock(unloadMutex_);
-        RemoveUnloadFontServiceTask();
-    }
+    RemoveUnloadFontServiceTask();
     DataMigrationManager::GetInstance()->DataMigration(callback);
     {
         std::lock_guard<std::mutex> lock(unloadMutex_);
@@ -212,20 +209,35 @@ void FontManagerServer::StartDataMigrationTask(const sptr<IDataMigrationCallback
     AddUnloadFontServiceTask();
 }
 
+bool FontManagerServer::IsServerIdle() const
+{
+    return callingCount_ == 0 && !isDataMigrationing_ &&
+        FontClientRegistry::GetInstance()->GetClientCount() == 0;
+}
+
 void FontManagerServer::AddUnloadFontServiceTask()
 {
-    if (callingCount_ > 0 || isDataMigrationing_ ||
-        FontClientRegistry::GetInstance()->GetClientCount() > 0) {
+    if (!IsServerIdle()) {
         return;
     }
     auto task = [this]() {
-        std::lock_guard<std::mutex> lock(unloadMutex_);
-        if (callingCount_ != 0 || isDataMigrationing_ ||
-            FontClientRegistry::GetInstance()->GetClientCount() > 0) {
+        if (!IsServerIdle()) {
             return;
         }
-        FontManagerUtils::ClearAllTempFileDir();
-        FontManagerUtils::CleanupScopeFontDirs();
+        // Query user IDs before acquiring unloadMutex_ so accountmgr IPC runs unlocked.
+        auto userIds = FontManagerUtils::GetAllCreatedUserIds();
+        {
+            std::lock_guard<std::mutex> lock(unloadMutex_);
+            if (!IsServerIdle()) {
+                return;
+            }
+            FontManagerUtils::ClearAllTempFileDir(userIds);
+            FontManagerUtils::CleanupScopeFontDirs(userIds);
+        }
+        // Unload outside unloadMutex_ so samgr IPC cannot block incoming binder threads.
+        if (!IsServerIdle()) {
+            return;
+        }
         auto fontSaLoadManager = DelayedSingleton<FontServiceLoadManager>::GetInstance();
         if (fontSaLoadManager != nullptr) {
             FONT_LOGI("FontManagerServer start to unload fontManager SA.");

@@ -15,7 +15,7 @@
 
 #include "font_manager_addon.h"
 
-#include <atomic>
+#include <mutex>
 
 #include "font_define.h"
 #include "font_hilog.h"
@@ -193,7 +193,8 @@ napi_value FontManagerAddon::GetResult(napi_env env, std::unique_ptr<FontNapiCal
     }
     if (napi_create_promise(env, &callback->deferred_, &result) != napi_ok) {
         FONT_LOGE("Failed to create promise for %{public}s", name.c_str());
-        return nullptr;
+        callback->deferred_ = nullptr;
+        return CreateJsUndefined(env);
     }
 
     napi_value resource = nullptr;
@@ -444,19 +445,23 @@ napi_value FontManagerAddon::CreateFontScopeEnum(napi_env env)
 }
 
 // TSFN context: holds sole ownership of the threadsafe function handle
-// (initial_thread_count = 1). Either FontObserverEnvCleanup (abort) or
-// ~FontObserverTsfnCtx (release) claims and frees it atomically once.
+// (initial_thread_count = 1). All calls and releases serialize on mutex so
+// env cleanup cannot destroy the TSFN concurrently with a death callback.
 struct FontObserverTsfnCtx {
-    // Written by the env cleanup thread and read by the death-callback binder thread.
-    std::atomic<napi_threadsafe_function> tsfn {nullptr};
+    std::mutex mutex;
+    napi_threadsafe_function tsfn {nullptr};
+    void Release(napi_threadsafe_function_release_mode mode)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (tsfn != nullptr) {
+            napi_threadsafe_function handle = tsfn;
+            tsfn = nullptr;
+            napi_release_threadsafe_function(handle, mode);
+        }
+    }
     ~FontObserverTsfnCtx()
     {
-        // Claim the handle atomically so the env cleanup hook and the agent never
-        // release the same TSFN twice.
-        napi_threadsafe_function handle = tsfn.exchange(nullptr, std::memory_order_acq_rel);
-        if (handle != nullptr) {
-            napi_release_threadsafe_function(handle, napi_tsfn_release);
-        }
+        Release(napi_tsfn_release);
     }
 };
 
@@ -481,13 +486,7 @@ static void FontObserverEnvCleanup(void* data)
 {
     auto* p = static_cast<FontObserverCleanupData*>(data);
     if (p->ctx) {
-        // napi_tsfn_abort destroys the TSFN regardless of the remaining thread
-        // count. Claim it atomically so ~FontObserverTsfnCtx and the agent
-        // callback cannot release/use an already-destroyed handle.
-        napi_threadsafe_function handle = p->ctx->tsfn.exchange(nullptr, std::memory_order_acq_rel);
-        if (handle != nullptr) {
-            napi_release_threadsafe_function(handle, napi_tsfn_abort);
-        }
+        p->ctx->Release(napi_tsfn_abort);
     }
     delete p;
 }
@@ -504,7 +503,8 @@ static bool ParseOnServiceDiedCallback(napi_env env, napi_callback_info info, na
         return false;
     }
     napi_valuetype argType = napi_undefined;
-    if (napi_typeof(env, argv[ARRAY_SUBCRIPTOR_ZERO], &argType) != napi_ok || argType != napi_object) {
+    if (napi_typeof(env, argv[ARRAY_SUBCRIPTOR_ZERO], &argType) != napi_ok ||
+        (argType != napi_object && argType != napi_function)) {
         napi_throw(env, CreateJsError(env, ERR_INVALID_PARAM, GetScopeFontErrMsg(ERR_INVALID_PARAM)));
         return false;
     }
@@ -537,7 +537,10 @@ static bool InitObserverTsfn(
         FONT_LOGE("OnFontObserver: napi_create_threadsafe_function failed: %{public}d", status);
         return false;
     }
-    ctx->tsfn.store(newTsfn, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(ctx->mutex);
+        ctx->tsfn = newTsfn;
+    }
     return true;
 }
 
@@ -554,12 +557,11 @@ static sptr<FontClientObserverAgent> CreateFontObserverAgent(
     }
     auto agent = sptr<FontClientObserverAgent>::MakeSptr(
         [ctx = outCtx]() {
-            // The env cleanup hook may have already claimed and destroyed the TSFN.
-            napi_threadsafe_function handle = ctx->tsfn.load(std::memory_order_acquire);
-            if (handle == nullptr) {
+            std::lock_guard<std::mutex> lock(ctx->mutex);
+            if (ctx->tsfn == nullptr) {
                 return;
             }
-            napi_status s = napi_call_threadsafe_function(handle, nullptr, napi_tsfn_nonblocking);
+            napi_status s = napi_call_threadsafe_function(ctx->tsfn, nullptr, napi_tsfn_nonblocking);
             if (s != napi_ok && s != napi_closing) {
                 FONT_LOGE("OnFontObserver: napi_call_threadsafe_function failed: %{public}d", s);
             }
@@ -586,10 +588,7 @@ napi_value FontManagerAddon::OnFontObserver(napi_env env, napi_callback_info inf
     auto* cleanupData = new (std::nothrow) FontObserverCleanupData{ctx};
     if (cleanupData == nullptr) {
         FONT_LOGE("OnFontObserver: alloc cleanupData failed");
-        napi_threadsafe_function handle = ctx->tsfn.exchange(nullptr, std::memory_order_acq_rel);
-        if (handle != nullptr) {
-            napi_release_threadsafe_function(handle, napi_tsfn_abort);
-        }
+        ctx->Release(napi_tsfn_abort);
         napi_throw(env, CreateJsError(env, ERR_SYSTEM_ERROR, GetScopeFontErrMsg(ERR_SYSTEM_ERROR)));
         return CreateJsUndefined(env);
     }
