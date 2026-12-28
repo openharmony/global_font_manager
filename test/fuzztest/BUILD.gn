@@ -48,5 +48,10 @@ group("fuzztest") {
     "serviceobserver_fuzzer:ServiceObserverFuzzTest",
     "serviceonremoterequest_fuzzer:ServiceOnRemoteRequestFuzzTest",
     "clientapi_fuzzer:ClientApiFuzzTest",
+    "fontconfig_fuzzer:FontConfigFuzzTest",
+    "fontmanagerutils_fuzzer:FontManagerUtilsFuzzTest",
+    "fontmanager_fuzzer:FontManagerFuzzTest",
+    "datamigrationmanager_fuzzer:DataMigrationManagerFuzzTest",
+    "fontclientregistry_fuzzer:FontClientRegistryFuzzTest",
   ]
 }
