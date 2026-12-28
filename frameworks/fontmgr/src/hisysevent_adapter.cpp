@@ -18,6 +18,7 @@
 
 #include "hisysevent_adapter.h"
 
+#include <limits>
 #include <string>
 #include <sys/statfs.h>
 
@@ -77,15 +78,28 @@ int HisyseventAdapter::CollectDataMigrationState(const std::vector<int32_t> &use
 std::uint64_t HisyseventAdapter::GetDataPartitionRemainSize()
 {
     std::string partitionName = DATA_PARTITION_NAME;
-    struct statfs stat;
-    if (statfs(partitionName.c_str(), &stat) != 0) {
+    struct statfs stat {};
+    if (statfs(partitionName.c_str(), &stat) != 0 || stat.f_bsize <= 0) {
         return std::numeric_limits<uint64_t>::max();
     }
-    const std::uint64_t blockSize = stat.f_bsize;
-    const std::uint64_t freeBlocks = stat.f_bavail;
-    const std::uint64_t freeSize = freeBlocks * blockSize;
+    const std::uint64_t blockSize = static_cast<std::uint64_t>(stat.f_bsize);
+    const std::uint64_t freeBlocks = static_cast<std::uint64_t>(stat.f_bavail);
     constexpr std::uint64_t mb = 1024ull * 1024ull;
-    return freeSize / mb;
+    const std::uint64_t blockQuot = freeBlocks / mb;
+    const std::uint64_t blockRem = freeBlocks % mb;
+    const std::uint64_t sizeQuot = blockSize / mb;
+    const std::uint64_t sizeRem = blockSize % mb;
+    constexpr std::uint64_t maxUint64 = std::numeric_limits<uint64_t>::max();
+    if (blockQuot > maxUint64 / blockSize) {
+        return maxUint64;
+    }
+    const std::uint64_t highPart = blockQuot * blockSize;
+    if (sizeQuot > 0 && blockRem > (maxUint64 - highPart) / sizeQuot) {
+        return maxUint64;
+    }
+    const std::uint64_t midPart = highPart + blockRem * sizeQuot;
+    const std::uint64_t lowPart = (blockRem * sizeRem) / mb;
+    return (lowPart > maxUint64 - midPart) ? maxUint64 : (midPart + lowPart);
 }
 
 std::vector<std::string> HisyseventAdapter::GetFileOrFolderPath(const std::string &path)

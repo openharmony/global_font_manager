@@ -75,8 +75,12 @@ bool FontManagerUtils::CheckAndInitScopeFontPath(const std::string &installPath)
 
 void FontManagerUtils::ClearAllTempFileDir()
 {
+    ClearAllTempFileDir(GetAllCreatedUserIds());
+}
+
+void FontManagerUtils::ClearAllTempFileDir(const std::vector<int32_t> &userIds)
+{
     FONT_LOGI("FontManagerUtils::ClearAllTempFileDir begin.");
-    auto userIds = GetAllCreatedUserIds();
     for (const auto &userId : userIds) {
         std::string installPath = INSTALL_PATH_PREFIX + std::to_string(userId) + INSTALL_PATH_SUFFIX;
         if (CheckPathExist(installPath + TEMP_FILE)) {
@@ -87,8 +91,12 @@ void FontManagerUtils::ClearAllTempFileDir()
 
 void FontManagerUtils::CleanupScopeFontDirs()
 {
+    CleanupScopeFontDirs(GetAllCreatedUserIds());
+}
+
+void FontManagerUtils::CleanupScopeFontDirs(const std::vector<int32_t> &userIds)
+{
     FONT_LOGI("FontManagerUtils::CleanupScopeFontDirs begin.");
-    auto userIds = GetAllCreatedUserIds();
     for (const auto &userId : userIds) {
         std::string installPath = INSTALL_PATH_PREFIX + std::to_string(userId) + INSTALL_PATH_SUFFIX;
         if (!CheckPathExist(installPath)) {
@@ -394,10 +402,13 @@ bool FontManagerUtils::CopyFileByFd(int32_t sourceFd, int32_t targetFd)
 
 std::string FontManagerUtils::GetFileTime()
 {
-    struct timeval time;
+    struct timeval time {};
     gettimeofday(&time, nullptr);
-    struct tm timeInfo;
-    localtime_r(&time.tv_sec, &timeInfo);
+    struct tm timeInfo {};
+    if (localtime_r(&time.tv_sec, &timeInfo) == nullptr) {
+        FONT_LOGE("GetFileTime localtime_r failed");
+        return "";
+    }
 
     char timeBuf[TIME_STRING_LENGTH] = {0};
     int result = sprintf_s(timeBuf, TIME_STRING_LENGTH, "%04u%02d%02d-%02d%02d%02d",
@@ -450,8 +461,13 @@ void FontManagerUtils::DeleteDir(const std::string &rootPath, bool isDeleteRootD
         return;
     }
 
-    for (auto const &dirEntry : std::filesystem::directory_iterator{ myPath }) {
+    std::error_code ec;
+    for (auto const &dirEntry : std::filesystem::directory_iterator(myPath, ec)) {
         RemoveAll(dirEntry.path());
+    }
+    if (ec) {
+        FONT_LOGW("DeleteDir iterate %{public}s failed, error code = %{public}d",
+            rootPath.c_str(), ec.value());
     }
 }
 

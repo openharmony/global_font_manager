@@ -30,7 +30,7 @@ namespace Global {
 namespace FontManager {
 
 static const char* CLASS_NAME_BUSINESSERROR = "@ohos.base.BusinessError";
-// URL/path length is bounded by PATH_MAX; keep the stack buffer small.
+// URL/path length is bounded by PATH_MAX; prevent unbounded heap allocations.
 static constexpr ani_size MAX_ANI_STRING_LEN = 4096;
 
 static const std::unordered_map<int, std::string> errorMsg = {
@@ -274,6 +274,10 @@ ani_int FontManagerAni::GetFontScope(ani_env* env, ani_string ani_url)
 
 std::string FontManagerAni::ANIStringToStdString(ani_env *env, ani_string ani_str)
 {
+    if (env == nullptr || ani_str == nullptr) {
+        FONT_LOGE("ANIStringToStdString: env or ani_str is null.");
+        return "";
+    }
     ani_size size = 0;
     if (ANI_OK != env->String_GetUTF8Size(ani_str, &size)) {
         FONT_LOGE("GetUTF8Size size failed.");
@@ -283,14 +287,18 @@ std::string FontManagerAni::ANIStringToStdString(ani_env *env, ani_string ani_st
         FONT_LOGE("ANIStringToStdString: invalid string size %{public}zu", static_cast<size_t>(size));
         return "";
     }
-    char buf[size + 1];
-    ani_size written  = 0;
-    if (ANI_OK != env->String_GetUTF8(ani_str, buf, size + 1, &written)) {
+    std::string buf(size + 1, '\0');
+    ani_size written = 0;
+    if (ANI_OK != env->String_GetUTF8(ani_str, buf.data(), size + 1, &written)) {
         FONT_LOGE("GetUTF8 string failed.");
         return "";
     }
+    if (written > size) {
+        FONT_LOGE("ANIStringToStdString: written size %{public}zu exceeds buffer", static_cast<size_t>(written));
+        return "";
+    }
     buf[written] = '\0';
-    return buf;
+    return std::string(buf.c_str());
 }
 
 void FontManagerAni::ThrowAniError(ani_env *env, ani_int code, const std::string &message)
@@ -340,8 +348,12 @@ void FontManagerAni::ThrowError(ani_env *env, int errorCode)
 
 ani_status FontManagerAni::Init(ani_env* env)
 {
+    if (env == nullptr) {
+        FONT_LOGE("FontManagerAni::Init env is null");
+        return (ani_status)ANI_ERROR;
+    }
     static const char* nameSpaceName = "@ohos.fontManager.fontManager";
-    ani_namespace ns;
+    ani_namespace ns = nullptr;
     if (ANI_OK != env->FindNamespace(nameSpaceName, &ns)) {
         FONT_LOGE("Find namespace '%{public}s' failed", nameSpaceName);
         return (ani_status)ANI_ERROR;
@@ -370,7 +382,11 @@ ani_status FontManagerAni::Init(ani_env* env)
 
 ANI_EXPORT ani_status ANI_Constructor(ani_vm* vm, uint32_t* result)
 {
-    ani_env* env;
+    if (vm == nullptr || result == nullptr) {
+        FONT_LOGE("ANI_Constructor: vm or result is null");
+        return (ani_status)ANI_ERROR;
+    }
+    ani_env* env = nullptr;
     if (ANI_OK != vm->GetEnv(ANI_VERSION_1, &env)) {
         FONT_LOGE("Unsupported ANI_VERSION_1");
         return (ani_status)ANI_ERROR;

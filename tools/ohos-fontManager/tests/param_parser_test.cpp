@@ -85,3 +85,15 @@ HWTEST_F(ParamParserTest, ParseStringOption_EqualFormatEmptyValue, TestSize.Leve
     std::string result = ParseStringOption(1, argv, "font-path");
     EXPECT_TRUE(result.empty());
 }
+
+HWTEST_F(ParamParserTest, ParseStringOption_NullSafety, TestSize.Level1)
+{
+    EXPECT_TRUE(ParseStringOption(1, nullptr, "font-path").empty());
+    char arg0[] = "--font-path";
+    char* argvNullVal[] = {arg0, nullptr};
+    constexpr int argCount = 2;
+    EXPECT_TRUE(ParseStringOption(argCount, argvNullVal, nullptr).empty());
+    EXPECT_TRUE(ParseStringOption(argCount, argvNullVal, "font-path").empty());
+    char* argvNullEntry[] = {nullptr, arg0};
+    EXPECT_TRUE(ParseStringOption(argCount, argvNullEntry, "font-path").empty());
+}

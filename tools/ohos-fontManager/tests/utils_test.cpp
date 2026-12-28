@@ -111,3 +111,19 @@ HWTEST_F(UtilsTest, OutputError_EmptyFields, TestSize.Level1)
     EXPECT_EQ(cJSON_GetObjectItem(root, "data"), nullptr);
     cJSON_Delete(root);
 }
+
+HWTEST_F(UtilsTest, OutputSuccess_NullData, TestSize.Level1)
+{
+    int ret = -1;
+    std::string output = CaptureStdout([&ret]() {
+        ret = OutputSuccess(nullptr);
+    });
+
+    EXPECT_EQ(ret, 0);
+    cJSON* root = ParseJson(output);
+    ASSERT_NE(root, nullptr);
+    EXPECT_STREQ(cJSON_GetObjectItem(root, "type")->valuestring, "result");
+    EXPECT_STREQ(cJSON_GetObjectItem(root, "status")->valuestring, "success");
+    EXPECT_EQ(cJSON_GetObjectItem(root, "data"), nullptr);
+    cJSON_Delete(root);
+}

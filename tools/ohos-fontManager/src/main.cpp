@@ -158,6 +158,11 @@ int CmdInstall(int argc, char** argv)
     }
 
     cJSON *data = cJSON_CreateObject();
+    if (data == nullptr) {
+        return OutputError("ERR_INTERNAL_ERROR",
+            "Failed to create response data: out of memory",
+            "Retry the command later");
+    }
     cJSON_AddStringToObject(data, "message", "Font installed successfully");
     cJSON_AddStringToObject(data, "fontPath", fontPath.c_str());
     return OutputSuccess(data);
@@ -196,6 +201,11 @@ int CmdUninstall(int argc, char** argv)
     }
 
     cJSON *data = cJSON_CreateObject();
+    if (data == nullptr) {
+        return OutputError("ERR_INTERNAL_ERROR",
+            "Failed to create response data: out of memory",
+            "Retry the command later");
+    }
     cJSON_AddStringToObject(data, "message", "Font uninstalled successfully");
     cJSON_AddStringToObject(data, "fontName", fontName.c_str());
     return OutputSuccess(data);

@@ -671,6 +671,20 @@ HWTEST_F(FontManagerUtilsTest, GetFullNamesByPathNormalTest, TestSize.Level1)
     EXPECT_FALSE(byPath.empty());
 }
 
+/**
+ * @tc.name: DeleteDirNonDirectoryTest001
+ * @tc.desc: DeleteDir with isDeleteRootDir=false must not throw when rootPath is a regular file.
+ * @tc.type: FUNC
+ */
+HWTEST_F(FontManagerUtilsTest, DeleteDirNonDirectoryTest001, TestSize.Level1)
+{
+    std::string filePath = "/data/test/test_delete_dir_regular_file.txt";
+    ASSERT_TRUE(FontManagerUtils::CreateFileWithPermission(filePath, "hello"));
+    FontManagerUtils::DeleteDir(filePath, false);
+    EXPECT_TRUE(FontManagerUtils::CheckPathExist(filePath));
+    EXPECT_TRUE(FontManagerUtils::RemoveFile(filePath));
+}
+
 } // namespace FontManager
 } // namespace Global
 } // namespace OHOS
