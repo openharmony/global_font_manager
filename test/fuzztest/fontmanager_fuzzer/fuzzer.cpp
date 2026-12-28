@@ -123,15 +123,16 @@ std::vector<SampleFont> DiscoverSampleFonts()
 
 std::string BuildMaxCountConfigJson()
 {
-    std::string json = R"({"fontlist":[)";
+    std::string json = "{\"fontlist\":[";
     for (int32_t i = 0; i < DEFAULT_MAX_INSTALL_NUM; ++i) {
         if (i > 0) {
             json += ",";
         }
-        json += R"({"fontfullpath":"/data/service/el1/public/for-all-app/fonts/f)" +
-            std::to_string(i) + R"(.ttf","fullname":["MaxFont)" + std::to_string(i) + R"("]})";
+        std::string idx = std::to_string(i);
+        json += "{\"fontfullpath\":\"" + INSTALL_PATH_APP + "f" + idx +
+            ".ttf\",\"fullname\":[\"MaxFont" + idx + "\"]}";
     }
-    json += R"(],"version":"7.0"})";
+    json += "],\"version\":\"7.0\"}";
     return json;
 }
 
@@ -268,7 +269,7 @@ void ExerciseScopeInstallAndQuery(const FontMgrEnvGuard &env, const std::string 
     }
     env.ResetClean();
     // Write legacy v1 config so InstallScopeFont exercises v1 -> 7.0 upgrade.
-    WriteTextFile(env.configPath, R"({"fontlist":[],"version":1})");
+    WriteTextFile(env.configPath, "{\"fontlist\":[],\"version\":1}");
 
     ScopeFontInstallInfo badInfo;
     badInfo.scope = INVALID_SCOPE_VAL;

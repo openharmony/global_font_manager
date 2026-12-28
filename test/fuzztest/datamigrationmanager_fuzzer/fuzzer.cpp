@@ -189,7 +189,7 @@ void ExerciseIsolatedCopyAndConfig(const std::shared_ptr<DataMigrationManager> &
     {
         std::ofstream cfgOut(env.installPath + FONT_CONFIG_FILE, std::ios::trunc);
         if (cfgOut.is_open()) {
-            cfgOut << R"({"fontlist":[],"version":1})";
+            cfgOut << "{\"fontlist\":[],\"version\":1}";
         }
     }
     mgr->CheckAndUpdateAllFontRecord();

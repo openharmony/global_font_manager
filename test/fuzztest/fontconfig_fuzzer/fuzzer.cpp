@@ -125,22 +125,24 @@ std::string SanitizeToken(const std::string &raw, const std::string &fallback)
 
 void SeedConfigFile(const std::string &configPath, uint8_t mode, const std::string &rawPayload)
 {
+    const std::string samplePath = INSTALL_PATH_APP + "sample.ttf";
     switch (mode % SEED_MODE_COUNT) {
         case SEED_MODE_V7:
-            WriteTextFile(configPath, R"({"fontlist":[],"version":"7.0"})");
+            WriteTextFile(configPath, "{\"fontlist\":[],\"version\":\"7.0\"}");
             break;
         case SEED_MODE_V1:
             WriteTextFile(configPath,
-                R"({"fontlist":[{"fontfullpath":"/data/service/el1/public/for-all-app/fonts/sample.ttf",)"
-                R"("fullname":["LegacyFont"]},{"fullname":["NoPathFont"]},{"fontfullpath":123}],"version":1})");
+                "{\"fontlist\":[{\"fontfullpath\":\"" + samplePath +
+                "\",\"fullname\":[\"LegacyFont\"]},{\"fullname\":[\"NoPathFont\"]},"
+                "{\"fontfullpath\":123}],\"version\":1}");
             break;
         case SEED_MODE_NO_VERSION:
             WriteTextFile(configPath,
-                R"({"fontlist":[{"fontfullpath":"/data/service/el1/public/for-all-app/fonts/sample.ttf",)"
-                R"("fullname":["NoVerFont"]}]})");
+                "{\"fontlist\":[{\"fontfullpath\":\"" + samplePath +
+                "\",\"fullname\":[\"NoVerFont\"]}]}");
             break;
         case SEED_MODE_BAD_LIST:
-            WriteTextFile(configPath, R"({"fontlist":123,"version":"7.0"})");
+            WriteTextFile(configPath, "{\"fontlist\":123,\"version\":\"7.0\"}");
             break;
         case SEED_MODE_RAW_FUZZ:
             WriteTextFile(configPath, rawPayload);
